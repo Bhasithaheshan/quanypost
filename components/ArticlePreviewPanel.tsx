@@ -20,11 +20,15 @@ import {
 } from "lucide-react";
 import type { ArticleRecord } from "@/lib/types";
 import { getMandatoryLabelForType } from "@/lib/validation";
+import { BlueskyButterflyIcon } from "./AccountsPanel";
 
 interface ArticlePreviewPanelProps {
   article: ArticleRecord | null;
   bloggerConnected: boolean;
   bloggerBlogName?: string;
+  blueskyConnected: boolean;
+  blueskyHandle?: string;
+  onOpenAccounts: () => void;
   onUpdateArticle: (
     id: string,
     payload: {
@@ -43,6 +47,8 @@ interface ArticlePreviewPanelProps {
   onRegenerateImage: (id: string, customPrompt?: string) => Promise<void>;
   onUploadImage: (id: string, file: File) => Promise<void>;
   onPublishToBlogger: (id: string, mode: "publish" | "draft") => Promise<void>;
+  onGenerateBlueskyDraft: (id: string) => Promise<void>;
+  onPostToBluesky: (id: string, text: string) => Promise<void>;
 }
 
 type PreviewTab = "preview" | "edit" | "seo";
@@ -79,15 +85,28 @@ function ArticlePreviewWorkspace({
   article,
   bloggerConnected,
   bloggerBlogName,
+  blueskyConnected,
+  blueskyHandle,
+  onOpenAccounts,
   onUpdateArticle,
   onRegenerateArticle,
   onRegenerateImage,
   onUploadImage,
   onPublishToBlogger,
+  onGenerateBlueskyDraft,
+  onPostToBluesky,
 }: Omit<ArticlePreviewPanelProps, "article"> & { article: ArticleRecord }) {
   const [activeTab, setActiveTab] = useState<PreviewTab>("preview");
   const [busyAction, setBusyAction] = useState<
-    null | "regen-article" | "regen-image" | "upload-image" | "save-edit" | "publish" | "draft"
+    | null
+    | "regen-article"
+    | "regen-image"
+    | "upload-image"
+    | "save-edit"
+    | "publish"
+    | "draft"
+    | "bsky-draft"
+    | "bsky-post"
   >(null);
   const [actionError, setActionError] = useState("");
   const [actionSuccess, setActionSuccess] = useState("");
@@ -95,6 +114,14 @@ function ArticlePreviewWorkspace({
   // Optional custom prompt controls
   const [showImagePromptBox, setShowImagePromptBox] = useState(false);
   const [customImagePrompt, setCustomImagePrompt] = useState(article.imagePrompt);
+
+  // Bluesky promotion text initialized from saved draft or sensible fallback
+  const [blueskyText, setBlueskyText] = useState(() => {
+    if (article.blueskyPostText) return article.blueskyPostText;
+    const urlPart = article.bloggerUrl ? `\n\nRead full article 👇\n${article.bloggerUrl}` : "";
+    const tagPart = article.contentType === "ai-news" ? "\n\n#AINews #AI" : "\n\n#AITools #AI";
+    return `${article.seo.seoTitle}${urlPart}${tagPart}`;
+  });
 
   // Edit state initialized cleanly from props on key change
   const [editTitle, setEditTitle] = useState(article.seo.seoTitle);
@@ -236,6 +263,40 @@ function ArticlePreviewWorkspace({
       setBusyAction(null);
     }
   }
+
+  async function handleGenerateBlueskyHook() {
+    setActionError("");
+    setActionSuccess("");
+    setBusyAction("bsky-draft");
+    try {
+      await onGenerateBlueskyDraft(article.id);
+      setActionSuccess("Generated US-audience Bluesky hook with your blog link.");
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : "Failed to generate Bluesky hook."
+      );
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
+  async function handlePostBluesky() {
+    setActionError("");
+    setActionSuccess("");
+    setBusyAction("bsky-post");
+    try {
+      await onPostToBluesky(article.id, blueskyText);
+      setActionSuccess("Posted to Bluesky with your featured image and blog link!");
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : "Failed to publish to Bluesky."
+      );
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
+  const blueskyCharCount = Array.from(blueskyText.trim()).length;
 
   const isBusy = busyAction !== null;
   const mandatoryLabel = getMandatoryLabelForType(article.contentType);
@@ -621,6 +682,132 @@ function ArticlePreviewWorkspace({
                     ))}
                   </ul>
                 )}
+              </div>
+            </div>
+
+            {/* Bluesky US Traffic Promotion Card */}
+            <div className="rounded-2xl border border-sky-200 dark:border-sky-900/70 bg-sky-50/40 dark:bg-sky-950/20 p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="h-9 w-9 rounded-xl bg-gradient-to-br from-sky-500 to-blue-600 text-white flex items-center justify-center shrink-0">
+                    <BlueskyButterflyIcon className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                      Promote on Bluesky (US Audience)
+                    </h3>
+                    <p className="text-xs text-slate-600 dark:text-slate-400">
+                      {blueskyConnected
+                        ? `Posting as @${blueskyHandle} with your featured image + clickable blog link.`
+                        : "Connect your Bluesky handle in Accounts to share articles and drive US traffic."}
+                    </p>
+                  </div>
+                </div>
+
+                {article.blueskyPostUrl && (
+                  <a
+                    href={article.blueskyPostUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 min-h-[36px] rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/60 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60"
+                  >
+                    <span>View on Bluesky</span>
+                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                  </a>
+                )}
+              </div>
+
+              {!article.bloggerUrl && (
+                <p className="rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50/80 dark:bg-amber-950/40 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-200">
+                  Tip: Publish this article to Blogger first so the live Quant Post
+                  article URL is automatically included in your Bluesky post.
+                </p>
+              )}
+
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <label
+                    htmlFor="bluesky-hook-textarea"
+                    className="font-semibold text-slate-800 dark:text-slate-200"
+                  >
+                    Bluesky Post Caption (Hook + Short Teaser + Blog Link)
+                  </label>
+                  <span
+                    className={`font-mono font-semibold ${
+                      blueskyCharCount > 300
+                        ? "text-red-600 dark:text-red-400"
+                        : "text-slate-500 dark:text-slate-400"
+                    }`}
+                  >
+                    {blueskyCharCount} / 300
+                  </span>
+                </div>
+
+                <textarea
+                  id="bluesky-hook-textarea"
+                  rows={5}
+                  value={blueskyText}
+                  onChange={(e) => setBlueskyText(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-xs text-slate-900 dark:text-slate-100 leading-relaxed focus:border-blue-600 focus:outline-none"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
+                  {article.featuredImageUrl ? (
+                    <span className="inline-flex items-center gap-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-2.5 py-1">
+                      <ImageIcon className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" aria-hidden="true" />
+                      <span>Featured image will be attached</span>
+                    </span>
+                  ) : (
+                    <span className="text-amber-700 dark:text-amber-300">
+                      No featured image attached (text + link will post)
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={handleGenerateBlueskyHook}
+                    className="inline-flex items-center gap-1.5 min-h-[38px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
+                  >
+                    {busyAction === "bsky-draft" ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Sparkles className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" aria-hidden="true" />
+                    )}
+                    <span>Generate US Hook</span>
+                  </button>
+
+                  {blueskyConnected ? (
+                    <button
+                      type="button"
+                      disabled={isBusy || blueskyCharCount === 0 || blueskyCharCount > 300}
+                      onClick={handlePostBluesky}
+                      className="inline-flex items-center gap-1.5 min-h-[38px] rounded-xl bg-sky-600 px-4 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-sky-700 disabled:opacity-50 cursor-pointer"
+                    >
+                      {busyAction === "bsky-post" ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <BlueskyButterflyIcon className="h-3.5 w-3.5" />
+                      )}
+                      <span>
+                        {article.blueskyPostUrl ? "Post Again to Bluesky" : "Post to Bluesky"}
+                      </span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={onOpenAccounts}
+                      className="inline-flex items-center gap-1.5 min-h-[38px] rounded-xl bg-blue-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 cursor-pointer"
+                    >
+                      <BlueskyButterflyIcon className="h-3.5 w-3.5" />
+                      <span>Connect Bluesky in Accounts</span>
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           </div>

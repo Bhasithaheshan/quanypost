@@ -3,7 +3,8 @@ import { redirect } from "next/navigation";
 import { DashboardClient } from "@/components/DashboardClient";
 import { isCurrentRequestAuthenticated } from "@/lib/auth";
 import { getSystemStatus } from "@/lib/status";
-import { listArticles } from "@/lib/storage";
+import { getBlueskyAccount, listArticles } from "@/lib/storage";
+import type { BlueskyAccountPublic } from "@/lib/types";
 
 async function DashboardLoader() {
   const authenticated = await isCurrentRequestAuthenticated();
@@ -11,15 +12,27 @@ async function DashboardLoader() {
     redirect("/login");
   }
 
-  const [initialStatus, initialArticles] = await Promise.all([
+  const [initialStatus, initialArticles, storedBluesky] = await Promise.all([
     getSystemStatus(authenticated),
     listArticles(),
+    getBlueskyAccount(),
   ]);
+
+  const initialBlueskyAccount: BlueskyAccountPublic | null = storedBluesky
+    ? {
+        handle: storedBluesky.handle,
+        did: storedBluesky.did,
+        displayName: storedBluesky.displayName,
+        pdsUrl: storedBluesky.pdsUrl,
+        connectedAt: storedBluesky.connectedAt,
+      }
+    : null;
 
   return (
     <DashboardClient
       initialStatus={initialStatus}
       initialArticles={initialArticles}
+      initialBlueskyAccount={initialBlueskyAccount}
     />
   );
 }

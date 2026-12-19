@@ -50,6 +50,14 @@ export function HeaderBar({
                       : "Blogger API"
                   }
                 />
+                <StatusPill
+                  ok={status.blueskyConnected}
+                  label={
+                    status.blueskyConnected && status.blueskyHandle
+                      ? `Bluesky: @${status.blueskyHandle}`
+                      : "Bluesky"
+                  }
+                />
               </div>
             )}
 

@@ -7,6 +7,8 @@ import {
 } from "./validation";
 import { YOUTUBE_EMBED_PLACEHOLDER } from "./html-builder";
 import { fetchSourceArticleContext } from "./news-discovery";
+import { buildFallbackBlueskyText, countGraphemes } from "./bluesky";
+import type { ArticleRecord } from "./types";
 
 type GeminiCapability = "search" | "text" | "image";
 
@@ -967,4 +969,78 @@ export async function generateNewsArticleAndSeo(params: {
     imagePrompt,
     bodyHtml,
   };
+}
+
+/**
+ * Crafts a high-converting Bluesky post (<= 295 graphemes) tailored for US tech/AI
+ * readers: scroll-stopping hook + short teaser excerpt + exact blog URL + 2 hashtags.
+ */
+export async function generateBlueskyPostText(
+  article: ArticleRecord
+): Promise<string> {
+  const blogUrl = article.bloggerUrl?.trim() || "";
+  const isNews = article.contentType === "ai-news";
+
+  const bodyExcerpt = article.bodyHtml
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 900);
+
+  const tags = isNews ? "#AINews #AI" : "#AITools #AI";
+  const urlBlock = blogUrl ? `\n\nRead more: ${blogUrl}` : "";
+  const reservedLen = countGraphemes(`${urlBlock}\n${tags}`);
+  const maxBodyChars = Math.max(80, 292 - reservedLen);
+
+  const prompt = [
+    "Write an engaging Bluesky post to attract US AI & tech readers to click through to our full blog article.",
+    `Article Type: ${isNews ? "Breaking AI News" : "AI Tool Guide & Review"}`,
+    `Title: ${article.seo.seoTitle}`,
+    `Summary: ${article.seo.metaDescription}`,
+    `Excerpt: ${bodyExcerpt}`,
+    "",
+    "STRICT REQUIREMENTS:",
+    `- Output ONLY the hook + 1-2 short teaser sentences (DO NOT include any URL or hashtags — I will append the URL and hashtags myself).`,
+    `- Keep your output strictly under ${maxBodyChars} characters so the final post fits Bluesky's 300-character limit.`,
+    "- Start with a sharp, curiosity-driven US editorial hook (e.g. a bold insight, surprising takeaway, or clear value proposition — NO spammy clickbait, NO 'In today's fast-paced world').",
+    "- Leave the reader wanting the full breakdown on our site.",
+  ].join("\n");
+
+  try {
+    const response = await runWithKeyAndModelFallback(
+      "text",
+      getTextModelCandidates(),
+      (ai, model) =>
+        ai.models.generateContent({
+          model,
+          contents: prompt,
+          config: {
+            temperature: 0.7,
+          },
+        })
+    );
+
+    let hookPart = (response.text ?? "")
+      .trim()
+      .replace(/^["']|["']$/g, "")
+      .replace(/https?:\/\/\S+/g, "")
+      .replace(/#[a-zA-Z0-9_]+/g, "")
+      .trim();
+
+    if (!hookPart) {
+      return buildFallbackBlueskyText(article);
+    }
+
+    if (countGraphemes(hookPart) > maxBodyChars) {
+      hookPart =
+        Array.from(hookPart)
+          .slice(0, maxBodyChars - 1)
+          .join("")
+          .trimEnd() + "…";
+    }
+
+    return `${hookPart}${urlBlock}\n${tags}`.trim();
+  } catch {
+    return buildFallbackBlueskyText(article);
+  }
 }

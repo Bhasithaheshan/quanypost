@@ -132,6 +132,36 @@ export const publishArticleSchema = z.object({
   mode: z.enum(["publish", "draft"]).default("publish"),
 });
 
+export const connectBlueskySchema = z.object({
+  handle: z
+    .string()
+    .trim()
+    .min(3, "Enter your Bluesky handle (e.g. yourname.bsky.social).")
+    .max(120),
+  appPassword: z
+    .string()
+    .trim()
+    .min(4, "Enter your Bluesky App Password.")
+    .max(120),
+  pdsUrl: z
+    .string()
+    .trim()
+    .refine(
+      (val) => val === "" || /^https:\/\/.+/i.test(val),
+      "PDS URL must start with https://"
+    )
+    .optional()
+    .default("https://bsky.social"),
+});
+
+export const postBlueskySchema = z.object({
+  text: z
+    .string()
+    .trim()
+    .min(10, "Bluesky post text must be at least 10 characters.")
+    .max(1000),
+});
+
 /**
  * Ensures the mandatory primary label ("AI Tools" or "AI News") is always first,
  * deduplicates case-insensitively, and caps total labels to avoid over-tagging.

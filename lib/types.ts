@@ -1,4 +1,5 @@
 export type ArticleContentType = "ai-tools" | "ai-news";
+export type StudioView = ArticleContentType | "accounts";
 
 export type GenerationStageId =
   | "researching"
@@ -112,10 +113,26 @@ export interface ArticleRecord {
   status: ArticleStatus;
   bloggerPostId?: string;
   bloggerUrl?: string;
+  blueskyPostText?: string;
+  blueskyPostUri?: string;
+  blueskyPostUrl?: string;
+  blueskyPostedAt?: string;
   errorMessage?: string;
   createdAt: string;
   updatedAt: string;
   publishedAt?: string;
+}
+
+export interface BlueskyAccountPublic {
+  handle: string;
+  did: string;
+  displayName?: string;
+  pdsUrl: string;
+  connectedAt: string;
+}
+
+export interface BlueskyAccountStored extends BlueskyAccountPublic {
+  appPasswordEncrypted: string;
 }
 
 export interface NewsDiscoveryItem {
@@ -157,6 +174,8 @@ export interface SystemStatus {
   bloggerBlogName?: string;
   bloggerBlogUrl?: string;
   bloggerConnectionError?: string;
+  blueskyConnected: boolean;
+  blueskyHandle?: string;
   storageBackend: "upstash-redis" | "local-file" | "ephemeral-tmp";
   storageWarning?: string;
 }

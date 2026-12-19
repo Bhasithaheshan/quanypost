@@ -7,6 +7,7 @@ import {
   ChevronsRight,
   ExternalLink,
   History,
+  Link2,
   LogOut,
   Newspaper,
   Settings,
@@ -14,14 +15,15 @@ import {
   Sparkles,
   Wrench,
 } from "lucide-react";
-import type { ArticleContentType } from "@/lib/types";
+import type { ArticleContentType, StudioView } from "@/lib/types";
 
 interface SideNavBarProps {
-  activeMode: ArticleContentType;
-  onSelectMode: (mode: ArticleContentType) => void;
+  activeMode: StudioView;
+  onSelectMode: (mode: StudioView) => void;
   totalArticles: number;
   toolsCount: number;
   newsCount: number;
+  blueskyConnected: boolean;
   onJumpToTop: () => void;
   onJumpToHistory: (categoryFilter?: "all" | ArticleContentType) => void;
   onOpenSetupGuide: () => void;
@@ -36,6 +38,7 @@ export function SideNavBar({
   totalArticles,
   toolsCount,
   newsCount,
+  blueskyConnected,
   onJumpToTop,
   onJumpToHistory,
   onOpenSetupGuide,
@@ -102,6 +105,20 @@ export function SideNavBar({
           >
             <Newspaper className="h-4 w-4" aria-hidden="true" />
             <span>AI News ({newsCount})</span>
+          </button>
+          <button
+            type="button"
+            aria-current={activeMode === "accounts" ? "page" : undefined}
+            onClick={() => onSelectMode("accounts")}
+            title="Social Accounts"
+            className={`inline-flex items-center justify-center gap-1.5 min-h-[40px] rounded-xl px-3 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+              activeMode === "accounts"
+                ? "bg-blue-600 text-white shadow-xs"
+                : "border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900"
+            }`}
+          >
+            <Link2 className="h-4 w-4" aria-hidden="true" />
+            <span className="hidden sm:inline">Accounts</span>
           </button>
           <button
             type="button"
@@ -296,6 +313,49 @@ export function SideNavBar({
                 </div>
               )}
             </div>
+
+            {/* Accounts */}
+            <button
+              type="button"
+              aria-current={activeMode === "accounts" ? "page" : undefined}
+              onClick={() => onSelectMode("accounts")}
+              title={
+                collapsed
+                  ? `Accounts (${blueskyConnected ? "1 connected" : "Not connected"})`
+                  : undefined
+              }
+              className={`group flex items-center w-full rounded-xl py-2 text-left transition-colors cursor-pointer ${
+                collapsed ? "justify-center px-0" : "px-2.5 gap-3"
+              } ${
+                activeMode === "accounts"
+                  ? "bg-blue-50/70 dark:bg-blue-950/35 text-slate-900 dark:text-white font-semibold"
+                  : "text-slate-600 dark:text-slate-400 hover:bg-slate-100/70 dark:hover:bg-slate-900 hover:text-slate-900 dark:hover:text-slate-100"
+              }`}
+            >
+              <span
+                className={`h-7 w-7 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+                  activeMode === "accounts"
+                    ? "bg-blue-600 text-white shadow-xs"
+                    : "text-slate-500 dark:text-slate-400 group-hover:text-slate-900 dark:group-hover:text-slate-100"
+                }`}
+              >
+                <Link2 className="h-4 w-4" aria-hidden="true" />
+              </span>
+              {!collapsed && (
+                <span className="flex-1 flex items-center justify-between gap-2 min-w-0">
+                  <span className="text-[13px] truncate">Accounts</span>
+                  <span
+                    className={`inline-flex items-center justify-center min-w-[20px] h-5 rounded-full px-1.5 text-[10px] font-semibold ${
+                      blueskyConnected
+                        ? "bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800"
+                        : "bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400"
+                    }`}
+                  >
+                    {blueskyConnected ? "1" : "0"}
+                  </span>
+                </span>
+              )}
+            </button>
 
             {/* History */}
             <button

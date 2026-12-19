@@ -2,13 +2,16 @@ import { isAuthConfigured } from "./auth";
 import { isBloggerEnvConfigured, verifyBloggerConnection } from "./blogger";
 import { isCloudinaryConfigured } from "./cloudinary";
 import { getGeminiKeyCount } from "./gemini";
-import { getStorageInfo } from "./storage";
+import { getBlueskyAccount, getStorageInfo } from "./storage";
 import type { SystemStatus } from "./types";
 
 export async function getSystemStatus(
   authenticated: boolean
 ): Promise<SystemStatus> {
-  const storage = getStorageInfo();
+  const [storage, blueskyAccount] = await Promise.all([
+    Promise.resolve(getStorageInfo()),
+    getBlueskyAccount(),
+  ]);
   const geminiKeyCount = getGeminiKeyCount();
   const bloggerConfigured = isBloggerEnvConfigured();
   const bloggerStatus = bloggerConfigured
@@ -26,6 +29,8 @@ export async function getSystemStatus(
     bloggerBlogName: bloggerStatus.blogName,
     bloggerBlogUrl: bloggerStatus.blogUrl,
     bloggerConnectionError: bloggerStatus.error,
+    blueskyConnected: Boolean(blueskyAccount),
+    blueskyHandle: blueskyAccount?.handle,
     storageBackend: storage.backend,
     storageWarning: storage.warning,
   };

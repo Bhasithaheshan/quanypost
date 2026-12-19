@@ -201,19 +201,32 @@ export function ArticleHistory({
                       <HistoryStatusPill status={item.status} />
                     </td>
                     <td data-label="Blogger URL" className="py-3.5 px-4 whitespace-nowrap">
-                      {item.bloggerUrl ? (
-                        <a
-                          href={item.bloggerUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline"
-                        >
-                          <span>Open Post</span>
-                          <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                        </a>
-                      ) : (
-                        <span className="text-xs text-slate-400 dark:text-slate-500">Not published</span>
-                      )}
+                      <div className="inline-flex items-center gap-2.5">
+                        {item.bloggerUrl ? (
+                          <a
+                            href={item.bloggerUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline"
+                          >
+                            <span>Open Post</span>
+                            <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                          </a>
+                        ) : (
+                          <span className="text-xs text-slate-400 dark:text-slate-500">Not published</span>
+                        )}
+                        {item.blueskyPostUrl && (
+                          <a
+                            href={item.blueskyPostUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 rounded-full bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800 px-2 py-0.5 text-[10px] font-semibold text-sky-700 dark:text-sky-300 hover:bg-sky-100"
+                          >
+                            <span>Bluesky</span>
+                            <ExternalLink className="h-2.5 w-2.5" aria-hidden="true" />
+                          </a>
+                        )}
+                      </div>
                     </td>
                     <td
                       data-label="Actions"

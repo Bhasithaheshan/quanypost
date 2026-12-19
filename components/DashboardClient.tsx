@@ -4,12 +4,14 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   GENERATION_STAGES,
-  type ArticleContentType,
   type ArticleRecord,
+  type BlueskyAccountPublic,
   type GenerationStageId,
   type StreamProgressEvent,
+  type StudioView,
   type SystemStatus,
 } from "@/lib/types";
+import { AccountsPanel } from "./AccountsPanel";
 import { AINewsGeneratorPanel } from "./AINewsGeneratorPanel";
 import {
   ArticleGeneratorForm,
@@ -25,6 +27,7 @@ import { SideNavBar } from "./SideNavBar";
 interface DashboardClientProps {
   initialStatus: SystemStatus;
   initialArticles: ArticleRecord[];
+  initialBlueskyAccount: BlueskyAccountPublic | null;
 }
 
 type GenerateRequest =
@@ -52,17 +55,20 @@ type GenerateRequest =
 export function DashboardClient({
   initialStatus,
   initialArticles,
+  initialBlueskyAccount,
 }: DashboardClientProps) {
   const router = useRouter();
 
-  const [status] = useState<SystemStatus>(initialStatus);
+  const [status, setStatus] = useState<SystemStatus>(initialStatus);
+  const [blueskyAccount, setBlueskyAccount] =
+    useState<BlueskyAccountPublic | null>(initialBlueskyAccount);
   const [articles, setArticles] = useState<ArticleRecord[]>(initialArticles);
   const [selectedArticleId, setSelectedArticleId] = useState<string | null>(
     initialArticles[0]?.id ?? null
   );
-  const [studioMode, setStudioMode] = useState<ArticleContentType>("ai-tools");
+  const [studioMode, setStudioMode] = useState<StudioView>("ai-tools");
   const [historyCategoryFilter, setHistoryCategoryFilter] = useState<
-    "all" | ArticleContentType
+    "all" | "ai-tools" | "ai-news"
   >("all");
   const [setupOpen, setSetupOpen] = useState(false);
   const mainScrollRef = useRef<HTMLElement | null>(null);
@@ -298,6 +304,30 @@ export function DashboardClient({
     upsertArticle(data.article);
   }
 
+  async function handleGenerateBlueskyDraft(id: string) {
+    const res = await fetch(`/api/articles/${id}/bluesky-draft`, {
+      method: "POST",
+    });
+    const data = (await res.json()) as { article?: ArticleRecord; error?: string };
+    if (!res.ok || !data.article) {
+      throw new Error(data.error ?? "Failed to generate Bluesky hook.");
+    }
+    upsertArticle(data.article);
+  }
+
+  async function handlePostToBluesky(id: string, text: string) {
+    const res = await fetch(`/api/articles/${id}/post-bluesky`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text }),
+    });
+    const data = (await res.json()) as { article?: ArticleRecord; error?: string };
+    if (!res.ok || !data.article) {
+      throw new Error(data.error ?? "Failed to post to Bluesky.");
+    }
+    upsertArticle(data.article);
+  }
+
   async function handleDeleteArticle(id: string) {
     const res = await fetch(`/api/articles/${id}`, { method: "DELETE" });
     if (!res.ok) return;
@@ -316,6 +346,15 @@ export function DashboardClient({
     router.refresh();
   }
 
+  function handleBlueskyAccountChanged(account: BlueskyAccountPublic | null) {
+    setBlueskyAccount(account);
+    setStatus((prev) => ({
+      ...prev,
+      blueskyConnected: Boolean(account),
+      blueskyHandle: account?.handle,
+    }));
+  }
+
   function scrollToWorkspaceTop() {
     mainScrollRef.current?.scrollTo({ top: 0, behavior: "smooth" });
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -327,7 +366,7 @@ export function DashboardClient({
 
   return (
     <div className="min-h-dvh lg:h-dvh lg:overflow-hidden bg-slate-50/50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col lg:flex-row transition-colors">
-      {/* Left Fixed & Independently Scrollable Sidebar (starts at top of dashboard) */}
+      {/* Left Fixed & Independently Scrollable Sidebar */}
       <SideNavBar
         activeMode={studioMode}
         onSelectMode={(mode) => {
@@ -338,12 +377,18 @@ export function DashboardClient({
         totalArticles={articles.length}
         toolsCount={toolsCount}
         newsCount={newsArticles.length}
+        blueskyConnected={Boolean(blueskyAccount)}
         onJumpToTop={scrollToWorkspaceTop}
         onJumpToHistory={(cat) => {
+          if (studioMode === "accounts") {
+            setStudioMode(cat === "ai-news" ? "ai-news" : "ai-tools");
+          }
           if (cat) setHistoryCategoryFilter(cat);
-          document
-            .getElementById("article-history-section")
-            ?.scrollIntoView({ behavior: "smooth" });
+          setTimeout(() => {
+            document
+              .getElementById("article-history-section")
+              ?.scrollIntoView({ behavior: "smooth" });
+          }, 50);
         }}
         onOpenSetupGuide={() => setSetupOpen(true)}
         bloggerBlogUrl={status.bloggerBlogUrl}
@@ -364,78 +409,95 @@ export function DashboardClient({
           className="flex-1 lg:overflow-y-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8"
         >
           <div className="mx-auto w-full max-w-[1440px] space-y-8">
-            <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 xl:gap-8 items-start">
-              {/* Studio Input Form + 7-Stage Pipeline Progress */}
-              <div className="xl:col-span-5 space-y-6">
-                {studioMode === "ai-tools" ? (
-                  <ArticleGeneratorForm
-                    isGenerating={isGenerating}
-                    duplicates={duplicates}
-                    onGenerate={handleGenerateTool}
-                    onSelectExisting={(id) => {
-                      setSelectedArticleId(id);
-                      setDuplicates([]);
-                    }}
-                    onDismissDuplicates={() => setDuplicates([])}
-                  />
-                ) : (
-                  <AINewsGeneratorPanel
-                    isGenerating={isGenerating}
-                    duplicates={duplicates}
-                    coveredHeadlines={coveredHeadlines}
-                    onGenerateNews={handleGenerateNews}
-                    onSelectExisting={(id) => {
-                      setSelectedArticleId(id);
-                      setDuplicates([]);
-                    }}
-                    onDismissDuplicates={() => setDuplicates([])}
-                  />
-                )}
-
-                <GenerationProgress
-                  activeStage={activeStage}
-                  completedStages={completedStages}
-                  statusMessage={progressMessage}
-                  warningMessage={generationWarning}
-                  errorMessage={generationError}
-                  isGenerating={isGenerating}
-                  onRetry={
-                    lastGenerateRequest
-                      ? () => runGenerationStream(lastGenerateRequest)
-                      : undefined
-                  }
-                />
-              </div>
-
-              {/* Full Preview, Edit & Explicit Publish Approval */}
-              <div className="xl:col-span-7">
-                <ArticlePreviewPanel
-                  article={selectedArticle}
-                  bloggerConnected={status.bloggerConnected}
-                  bloggerBlogName={status.bloggerBlogName}
-                  onUpdateArticle={handleUpdateArticle}
-                  onRegenerateArticle={handleRegenerateArticle}
-                  onRegenerateImage={handleRegenerateImage}
-                  onUploadImage={handleUploadImage}
-                  onPublishToBlogger={handlePublishToBlogger}
-                />
-              </div>
-            </div>
-
-            {/* Article History */}
-            <div id="article-history-section">
-              <ArticleHistory
-                articles={articles}
-                selectedId={selectedArticleId}
-                categoryFilter={historyCategoryFilter}
-                onCategoryFilterChange={setHistoryCategoryFilter}
-                onSelect={(item) => {
-                  setSelectedArticleId(item.id);
-                  scrollToWorkspaceTop();
-                }}
-                onDelete={handleDeleteArticle}
+            {studioMode === "accounts" ? (
+              <AccountsPanel
+                blueskyAccount={blueskyAccount}
+                onAccountChanged={handleBlueskyAccountChanged}
               />
-            </div>
+            ) : (
+              <>
+                <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 xl:gap-8 items-start">
+                  {/* Studio Input Form + 7-Stage Pipeline Progress */}
+                  <div className="xl:col-span-5 space-y-6">
+                    {studioMode === "ai-tools" ? (
+                      <ArticleGeneratorForm
+                        isGenerating={isGenerating}
+                        duplicates={duplicates}
+                        onGenerate={handleGenerateTool}
+                        onSelectExisting={(id) => {
+                          setSelectedArticleId(id);
+                          setDuplicates([]);
+                        }}
+                        onDismissDuplicates={() => setDuplicates([])}
+                      />
+                    ) : (
+                      <AINewsGeneratorPanel
+                        isGenerating={isGenerating}
+                        duplicates={duplicates}
+                        coveredHeadlines={coveredHeadlines}
+                        onGenerateNews={handleGenerateNews}
+                        onSelectExisting={(id) => {
+                          setSelectedArticleId(id);
+                          setDuplicates([]);
+                        }}
+                        onDismissDuplicates={() => setDuplicates([])}
+                      />
+                    )}
+
+                    <GenerationProgress
+                      activeStage={activeStage}
+                      completedStages={completedStages}
+                      statusMessage={progressMessage}
+                      warningMessage={generationWarning}
+                      errorMessage={generationError}
+                      isGenerating={isGenerating}
+                      onRetry={
+                        lastGenerateRequest
+                          ? () => runGenerationStream(lastGenerateRequest)
+                          : undefined
+                      }
+                    />
+                  </div>
+
+                  {/* Full Preview, Edit, Blogger Approval & Bluesky Promotion */}
+                  <div className="xl:col-span-7">
+                    <ArticlePreviewPanel
+                      article={selectedArticle}
+                      bloggerConnected={status.bloggerConnected}
+                      bloggerBlogName={status.bloggerBlogName}
+                      blueskyConnected={Boolean(blueskyAccount)}
+                      blueskyHandle={blueskyAccount?.handle}
+                      onOpenAccounts={() => {
+                        setStudioMode("accounts");
+                        scrollToWorkspaceTop();
+                      }}
+                      onUpdateArticle={handleUpdateArticle}
+                      onRegenerateArticle={handleRegenerateArticle}
+                      onRegenerateImage={handleRegenerateImage}
+                      onUploadImage={handleUploadImage}
+                      onPublishToBlogger={handlePublishToBlogger}
+                      onGenerateBlueskyDraft={handleGenerateBlueskyDraft}
+                      onPostToBluesky={handlePostToBluesky}
+                    />
+                  </div>
+                </div>
+
+                {/* Article History */}
+                <div id="article-history-section">
+                  <ArticleHistory
+                    articles={articles}
+                    selectedId={selectedArticleId}
+                    categoryFilter={historyCategoryFilter}
+                    onCategoryFilterChange={setHistoryCategoryFilter}
+                    onSelect={(item) => {
+                      setSelectedArticleId(item.id);
+                      scrollToWorkspaceTop();
+                    }}
+                    onDelete={handleDeleteArticle}
+                  />
+                </div>
+              </>
+            )}
           </div>
         </main>
       </div>

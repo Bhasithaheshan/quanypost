@@ -1,14 +1,16 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { Redis } from "@upstash/redis";
-import type { ArticleRecord } from "./types";
+import type { ArticleRecord, BlueskyAccountStored } from "./types";
 
 const ARTICLES_KEY = "ai_beyond:ai_tools:articles";
 const OAUTH_TOKEN_KEY = "ai_beyond:ai_tools:google_refresh_token";
+const BLUESKY_ACCOUNT_KEY = "ai_beyond:ai_tools:bluesky_account";
 
 interface LocalStoreData {
   articles: ArticleRecord[];
   googleRefreshToken?: string;
+  blueskyAccount?: BlueskyAccountStored;
 }
 
 export type StorageBackendType = "upstash-redis" | "local-file" | "ephemeral-tmp";
@@ -57,6 +59,12 @@ async function readLocalStore(): Promise<LocalStoreData> {
       googleRefreshToken:
         typeof parsed.googleRefreshToken === "string"
           ? parsed.googleRefreshToken
+          : undefined,
+      blueskyAccount:
+        parsed.blueskyAccount &&
+        typeof parsed.blueskyAccount.handle === "string" &&
+        typeof parsed.blueskyAccount.appPasswordEncrypted === "string"
+          ? parsed.blueskyAccount
           : undefined,
     };
   } catch {
@@ -226,4 +234,38 @@ export async function getStoredOAuthRefreshToken(): Promise<string | null> {
 
   const store = await readLocalStore();
   return store.googleRefreshToken?.trim() || null;
+}
+
+export async function saveBlueskyAccount(
+  account: BlueskyAccountStored
+): Promise<void> {
+  const redis = getRedisClient();
+  if (redis) {
+    await redis.set(BLUESKY_ACCOUNT_KEY, account);
+    return;
+  }
+  const store = await readLocalStore();
+  store.blueskyAccount = account;
+  await writeLocalStore(store);
+}
+
+export async function getBlueskyAccount(): Promise<BlueskyAccountStored | null> {
+  const redis = getRedisClient();
+  if (redis) {
+    const stored = await redis.get<BlueskyAccountStored>(BLUESKY_ACCOUNT_KEY);
+    return stored && stored.handle ? stored : null;
+  }
+  const store = await readLocalStore();
+  return store.blueskyAccount ?? null;
+}
+
+export async function deleteBlueskyAccount(): Promise<void> {
+  const redis = getRedisClient();
+  if (redis) {
+    await redis.del(BLUESKY_ACCOUNT_KEY);
+    return;
+  }
+  const store = await readLocalStore();
+  delete store.blueskyAccount;
+  await writeLocalStore(store);
 }

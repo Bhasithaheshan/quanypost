@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isCurrentRequestAuthenticated } from "@/lib/auth";
 import { publishPostToBlogger } from "@/lib/blogger";
+import { generateBlueskyPostText } from "@/lib/gemini";
 import { buildBloggerArticleHtml } from "@/lib/html-builder";
 import { getArticle, saveArticle } from "@/lib/storage";
 import {
@@ -66,7 +67,7 @@ export async function POST(request: NextRequest, { params }: ParamsContext) {
     });
 
     const now = new Date().toISOString();
-    const updated = await saveArticle({
+    const baseUpdated = {
       ...existing,
       seo: {
         ...existing.seo,
@@ -79,6 +80,17 @@ export async function POST(request: NextRequest, { params }: ParamsContext) {
       errorMessage: undefined,
       publishedAt: result.status === "published" ? now : existing.publishedAt,
       updatedAt: now,
+    };
+
+    // Prepare a US-audience Bluesky promotional hook automatically once live URL is available
+    let blueskyPostText = existing.blueskyPostText;
+    if (result.status === "published" && result.url && !blueskyPostText) {
+      blueskyPostText = await generateBlueskyPostText(baseUpdated);
+    }
+
+    const updated = await saveArticle({
+      ...baseUpdated,
+      blueskyPostText,
     });
 
     return NextResponse.json({ article: updated });
