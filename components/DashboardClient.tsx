@@ -1,0 +1,450 @@
+"use client";
+
+import { useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import {
+  GENERATION_STAGES,
+  type ArticleContentType,
+  type ArticleRecord,
+  type GenerationStageId,
+  type StreamProgressEvent,
+  type SystemStatus,
+} from "@/lib/types";
+import { AINewsGeneratorPanel } from "./AINewsGeneratorPanel";
+import {
+  ArticleGeneratorForm,
+  type DuplicateMatch,
+} from "./ArticleGeneratorForm";
+import { ArticleHistory } from "./ArticleHistory";
+import { ArticlePreviewPanel } from "./ArticlePreviewPanel";
+import { GenerationProgress } from "./GenerationProgress";
+import { HeaderBar } from "./HeaderBar";
+import { SetupGuideModal } from "./SetupGuideModal";
+import { SideNavBar } from "./SideNavBar";
+
+interface DashboardClientProps {
+  initialStatus: SystemStatus;
+  initialArticles: ArticleRecord[];
+}
+
+type GenerateRequest =
+  | {
+      mode: "ai-tools";
+      payload: {
+        toolName: string;
+        youtubeUrl: string;
+        additionalInstructions: string;
+        allowDuplicate: boolean;
+      };
+    }
+  | {
+      mode: "ai-news";
+      payload: {
+        headline: string;
+        sourceUrl: string;
+        newsDate: string;
+        youtubeUrl: string;
+        additionalInstructions: string;
+        allowDuplicate: boolean;
+      };
+    };
+
+export function DashboardClient({
+  initialStatus,
+  initialArticles,
+}: DashboardClientProps) {
+  const router = useRouter();
+
+  const [status] = useState<SystemStatus>(initialStatus);
+  const [articles, setArticles] = useState<ArticleRecord[]>(initialArticles);
+  const [selectedArticleId, setSelectedArticleId] = useState<string | null>(
+    initialArticles[0]?.id ?? null
+  );
+  const [studioMode, setStudioMode] = useState<ArticleContentType>("ai-tools");
+  const [historyCategoryFilter, setHistoryCategoryFilter] = useState<
+    "all" | ArticleContentType
+  >("all");
+  const [setupOpen, setSetupOpen] = useState(false);
+  const mainScrollRef = useRef<HTMLElement | null>(null);
+
+  // Generation pipeline state
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [activeStage, setActiveStage] = useState<GenerationStageId | null>(null);
+  const [completedStages, setCompletedStages] = useState<GenerationStageId[]>([]);
+  const [progressMessage, setProgressMessage] = useState("");
+  const [generationWarning, setGenerationWarning] = useState("");
+  const [generationError, setGenerationError] = useState("");
+  const [duplicates, setDuplicates] = useState<DuplicateMatch[]>([]);
+  const [lastGenerateRequest, setLastGenerateRequest] =
+    useState<GenerateRequest | null>(null);
+
+  const selectedArticle =
+    articles.find((item) => item.id === selectedArticleId) ?? null;
+
+  function upsertArticle(record: ArticleRecord) {
+    setArticles((prev) => {
+      const exists = prev.some((item) => item.id === record.id);
+      if (exists) {
+        return prev.map((item) => (item.id === record.id ? record : item));
+      }
+      return [record, ...prev];
+    });
+    setSelectedArticleId(record.id);
+  }
+
+  async function runGenerationStream(req: GenerateRequest) {
+    setLastGenerateRequest(req);
+    setDuplicates([]);
+    setGenerationError("");
+    setGenerationWarning("");
+    setProgressMessage(
+      req.mode === "ai-news"
+        ? "Starting AI News research & writing pipeline..."
+        : "Starting AI Tools article pipeline..."
+    );
+    setActiveStage("researching");
+    setCompletedStages([]);
+    setIsGenerating(true);
+
+    const endpoint =
+      req.mode === "ai-news" ? "/api/news/generate" : "/api/articles/generate";
+
+    try {
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(req.payload),
+      });
+
+      if (res.status === 401) {
+        router.push("/login");
+        return;
+      }
+
+      if (res.status === 409) {
+        const dupData = (await res.json()) as {
+          duplicates?: DuplicateMatch[];
+          error?: string;
+        };
+        setDuplicates(dupData.duplicates ?? []);
+        setActiveStage(null);
+        setProgressMessage("");
+        setIsGenerating(false);
+        return;
+      }
+
+      if (!res.ok || !res.body) {
+        const errData = (await res.json().catch(() => ({}))) as {
+          error?: string;
+        };
+        throw new Error(
+          errData.error ?? `Generation request failed (${res.status}).`
+        );
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+
+        const lines = buffer.split("\n");
+        buffer = lines.pop() ?? "";
+
+        for (const rawLine of lines) {
+          const line = rawLine.trim();
+          if (!line) continue;
+
+          const event = JSON.parse(line) as StreamProgressEvent;
+          if (event.type === "progress" && event.stage) {
+            const stageIdx = GENERATION_STAGES.findIndex(
+              (s) => s.id === event.stage
+            );
+            setActiveStage(event.stage);
+            setCompletedStages(
+              GENERATION_STAGES.slice(0, Math.max(0, stageIdx)).map((s) => s.id)
+            );
+            if (event.message) {
+              setProgressMessage(event.message);
+            }
+          } else if (event.type === "complete" && event.article) {
+            setCompletedStages(GENERATION_STAGES.map((s) => s.id));
+            setActiveStage("ready");
+            setGenerationWarning(event.warning ?? "");
+            setProgressMessage(
+              event.message ?? "Article ready for your review and approval."
+            );
+            upsertArticle(event.article);
+          } else if (event.type === "error") {
+            throw new Error(
+              event.error ?? "Article generation encountered an error."
+            );
+          }
+        }
+      }
+    } catch (err) {
+      setGenerationError(
+        err instanceof Error
+          ? err.message
+          : "Unexpected error during article generation."
+      );
+      setProgressMessage("");
+    } finally {
+      setIsGenerating(false);
+    }
+  }
+
+  async function handleGenerateTool(payload: {
+    toolName: string;
+    youtubeUrl: string;
+    additionalInstructions: string;
+    allowDuplicate: boolean;
+  }) {
+    await runGenerationStream({ mode: "ai-tools", payload });
+  }
+
+  async function handleGenerateNews(payload: {
+    headline: string;
+    sourceUrl: string;
+    newsDate: string;
+    youtubeUrl: string;
+    additionalInstructions: string;
+    allowDuplicate: boolean;
+  }) {
+    await runGenerationStream({ mode: "ai-news", payload });
+  }
+
+  async function handleUpdateArticle(
+    id: string,
+    payload: {
+      seoTitle: string;
+      metaDescription: string;
+      urlSlug: string;
+      primaryKeyword: string;
+      secondaryKeywords: string[];
+      labels: string[];
+      featuredImageUrl?: string;
+      imageAltText: string;
+      bodyHtml: string;
+    }
+  ) {
+    const res = await fetch(`/api/articles/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = (await res.json()) as { article?: ArticleRecord; error?: string };
+    if (!res.ok || !data.article) {
+      throw new Error(data.error ?? "Failed to update article.");
+    }
+    upsertArticle(data.article);
+  }
+
+  async function handleRegenerateArticle(id: string, instructions?: string) {
+    const res = await fetch(`/api/articles/${id}/regenerate-article`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        additionalInstructions: instructions,
+      }),
+    });
+    const data = (await res.json()) as { article?: ArticleRecord; error?: string };
+    if (!res.ok || !data.article) {
+      throw new Error(data.error ?? "Failed to regenerate article.");
+    }
+    upsertArticle(data.article);
+  }
+
+  async function handleRegenerateImage(id: string, customPrompt?: string) {
+    const res = await fetch(`/api/articles/${id}/regenerate-image`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ customPrompt }),
+    });
+    const data = (await res.json()) as { article?: ArticleRecord; error?: string };
+    if (!res.ok || !data.article) {
+      throw new Error(data.error ?? "Failed to regenerate featured image.");
+    }
+    upsertArticle(data.article);
+  }
+
+  async function handleUploadImage(id: string, file: File) {
+    const formData = new FormData();
+    formData.append("file", file);
+    const res = await fetch(`/api/articles/${id}/upload-image`, {
+      method: "POST",
+      body: formData,
+    });
+    const data = (await res.json()) as { article?: ArticleRecord; error?: string };
+    if (!res.ok || !data.article) {
+      throw new Error(data.error ?? "Failed to upload image to Cloudinary.");
+    }
+    upsertArticle(data.article);
+  }
+
+  async function handlePublishToBlogger(id: string, mode: "publish" | "draft") {
+    const res = await fetch(`/api/articles/${id}/publish`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode }),
+    });
+    const data = (await res.json()) as { article?: ArticleRecord; error?: string };
+    if (!res.ok || !data.article) {
+      throw new Error(data.error ?? "Failed to publish to Blogger.");
+    }
+    upsertArticle(data.article);
+  }
+
+  async function handleDeleteArticle(id: string) {
+    const res = await fetch(`/api/articles/${id}`, { method: "DELETE" });
+    if (!res.ok) return;
+    setArticles((prev) => {
+      const remaining = prev.filter((item) => item.id !== id);
+      if (selectedArticleId === id) {
+        setSelectedArticleId(remaining[0]?.id ?? null);
+      }
+      return remaining;
+    });
+  }
+
+  async function handleLogout() {
+    await fetch("/api/auth/logout", { method: "POST" });
+    router.push("/login");
+    router.refresh();
+  }
+
+  function scrollToWorkspaceTop() {
+    mainScrollRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  const newsArticles = articles.filter((a) => a.contentType === "ai-news");
+  const toolsCount = articles.length - newsArticles.length;
+  const coveredHeadlines = newsArticles.map((a) => a.toolName);
+
+  return (
+    <div className="min-h-dvh lg:h-dvh lg:overflow-hidden bg-slate-50/50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col lg:flex-row transition-colors">
+      {/* Left Fixed & Independently Scrollable Sidebar (starts at top of dashboard) */}
+      <SideNavBar
+        activeMode={studioMode}
+        onSelectMode={(mode) => {
+          setStudioMode(mode);
+          setDuplicates([]);
+          scrollToWorkspaceTop();
+        }}
+        totalArticles={articles.length}
+        toolsCount={toolsCount}
+        newsCount={newsArticles.length}
+        onJumpToTop={scrollToWorkspaceTop}
+        onJumpToHistory={(cat) => {
+          if (cat) setHistoryCategoryFilter(cat);
+          document
+            .getElementById("article-history-section")
+            ?.scrollIntoView({ behavior: "smooth" });
+        }}
+        onOpenSetupGuide={() => setSetupOpen(true)}
+        bloggerBlogUrl={status.bloggerBlogUrl}
+        authConfigured={status.authConfigured}
+        onLogout={handleLogout}
+      />
+
+      {/* Right Shell: Separate Horizontal Top Navbar + Independent Scrolling Main Content */}
+      <div className="flex-1 min-w-0 flex flex-col lg:h-dvh lg:overflow-hidden">
+        <HeaderBar
+          status={status}
+          onOpenSetupGuide={() => setSetupOpen(true)}
+          onLogout={handleLogout}
+        />
+
+        <main
+          ref={mainScrollRef}
+          className="flex-1 lg:overflow-y-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8"
+        >
+          <div className="mx-auto w-full max-w-[1440px] space-y-8">
+            <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 xl:gap-8 items-start">
+              {/* Studio Input Form + 7-Stage Pipeline Progress */}
+              <div className="xl:col-span-5 space-y-6">
+                {studioMode === "ai-tools" ? (
+                  <ArticleGeneratorForm
+                    isGenerating={isGenerating}
+                    duplicates={duplicates}
+                    onGenerate={handleGenerateTool}
+                    onSelectExisting={(id) => {
+                      setSelectedArticleId(id);
+                      setDuplicates([]);
+                    }}
+                    onDismissDuplicates={() => setDuplicates([])}
+                  />
+                ) : (
+                  <AINewsGeneratorPanel
+                    isGenerating={isGenerating}
+                    duplicates={duplicates}
+                    coveredHeadlines={coveredHeadlines}
+                    onGenerateNews={handleGenerateNews}
+                    onSelectExisting={(id) => {
+                      setSelectedArticleId(id);
+                      setDuplicates([]);
+                    }}
+                    onDismissDuplicates={() => setDuplicates([])}
+                  />
+                )}
+
+                <GenerationProgress
+                  activeStage={activeStage}
+                  completedStages={completedStages}
+                  statusMessage={progressMessage}
+                  warningMessage={generationWarning}
+                  errorMessage={generationError}
+                  isGenerating={isGenerating}
+                  onRetry={
+                    lastGenerateRequest
+                      ? () => runGenerationStream(lastGenerateRequest)
+                      : undefined
+                  }
+                />
+              </div>
+
+              {/* Full Preview, Edit & Explicit Publish Approval */}
+              <div className="xl:col-span-7">
+                <ArticlePreviewPanel
+                  article={selectedArticle}
+                  bloggerConnected={status.bloggerConnected}
+                  bloggerBlogName={status.bloggerBlogName}
+                  onUpdateArticle={handleUpdateArticle}
+                  onRegenerateArticle={handleRegenerateArticle}
+                  onRegenerateImage={handleRegenerateImage}
+                  onUploadImage={handleUploadImage}
+                  onPublishToBlogger={handlePublishToBlogger}
+                />
+              </div>
+            </div>
+
+            {/* Article History */}
+            <div id="article-history-section">
+              <ArticleHistory
+                articles={articles}
+                selectedId={selectedArticleId}
+                categoryFilter={historyCategoryFilter}
+                onCategoryFilterChange={setHistoryCategoryFilter}
+                onSelect={(item) => {
+                  setSelectedArticleId(item.id);
+                  scrollToWorkspaceTop();
+                }}
+                onDelete={handleDeleteArticle}
+              />
+            </div>
+          </div>
+        </main>
+      </div>
+
+      <SetupGuideModal
+        open={setupOpen}
+        status={status}
+        onClose={() => setSetupOpen(false)}
+      />
+    </div>
+  );
+}

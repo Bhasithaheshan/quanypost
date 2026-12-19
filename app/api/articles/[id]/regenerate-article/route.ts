@@ -1,0 +1,134 @@
+import { NextRequest, NextResponse } from "next/server";
+import { isCurrentRequestAuthenticated } from "@/lib/auth";
+import {
+  generateArticleAndSeo,
+  generateNewsArticleAndSeo,
+  researchAINews,
+  researchAITool,
+} from "@/lib/gemini";
+import {
+  buildBloggerArticleHtml,
+  ensureYouTubeSectionInBody,
+} from "@/lib/html-builder";
+import { getArticle, saveArticle } from "@/lib/storage";
+import {
+  getMandatoryLabelForType,
+  normalizeBloggerLabels,
+  regenerateArticleSchema,
+} from "@/lib/validation";
+
+export const maxDuration = 60;
+
+type ParamsContext = { params: Promise<{ id: string }> };
+
+export async function POST(request: NextRequest, { params }: ParamsContext) {
+  const authenticated = await isCurrentRequestAuthenticated();
+  if (!authenticated) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const { id } = await params;
+  const existing = await getArticle(id);
+  if (!existing) {
+    return NextResponse.json({ error: "Article not found." }, { status: 404 });
+  }
+
+  let body: unknown = {};
+  try {
+    body = await request.json();
+  } catch {
+    body = {};
+  }
+
+  const parsed = regenerateArticleSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: parsed.error.issues[0]?.message ?? "Invalid input." },
+      { status: 400 }
+    );
+  }
+
+  const instructions =
+    parsed.data.additionalInstructions !== undefined
+      ? parsed.data.additionalInstructions
+      : existing.additionalInstructions;
+
+  const isNews = existing.contentType === "ai-news";
+  const mandatoryLabel = getMandatoryLabelForType(existing.contentType);
+
+  try {
+    const research = existing.researchSummary
+      ? {
+          researchBrief: existing.researchSummary,
+          sources: existing.sources,
+        }
+      : isNews
+        ? await researchAINews({
+            headline: existing.toolName,
+            sourceUrl: existing.sourceUrl,
+            newsDate: existing.newsDate,
+            additionalInstructions: instructions,
+          })
+        : await researchAITool(existing.toolName, instructions);
+
+    const generated = isNews
+      ? await generateNewsArticleAndSeo({
+          headline: existing.toolName,
+          youtubeUrl: existing.youtubeUrl,
+          additionalInstructions: instructions,
+          researchBrief: research.researchBrief,
+          sources: research.sources,
+        })
+      : await generateArticleAndSeo({
+          toolName: existing.toolName,
+          youtubeUrl: existing.youtubeUrl,
+          additionalInstructions: instructions,
+          researchBrief: research.researchBrief,
+          sources: research.sources,
+        });
+
+    const normalizedSeo = {
+      ...generated.seo,
+      labels: normalizeBloggerLabels(generated.seo.labels, mandatoryLabel),
+    };
+
+    const cleanBodyHtml = ensureYouTubeSectionInBody(
+      generated.bodyHtml,
+      existing.toolName,
+      existing.youtubeVideoId
+    );
+
+    const bloggerHtml = buildBloggerArticleHtml({
+      bodyHtml: cleanBodyHtml,
+      toolName: existing.toolName,
+      youtubeVideoId: existing.youtubeVideoId,
+      featuredImageUrl: existing.featuredImageUrl,
+      imageAltText: normalizedSeo.imageAltText,
+    });
+
+    const updated = await saveArticle({
+      ...existing,
+      additionalInstructions: instructions,
+      seo: normalizedSeo,
+      imagePrompt: generated.imagePrompt,
+      bodyHtml: cleanBodyHtml,
+      bloggerHtml,
+      sources: research.sources,
+      researchSummary: research.researchBrief,
+      status:
+        existing.status === "published"
+          ? "published"
+          : existing.featuredImageUrl
+            ? "ready"
+            : "draft",
+      errorMessage: existing.featuredImageUrl ? undefined : existing.errorMessage,
+      updatedAt: new Date().toISOString(),
+    });
+
+    return NextResponse.json({ article: updated });
+  } catch (err) {
+    const message =
+      err instanceof Error ? err.message : "Failed to regenerate article.";
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}

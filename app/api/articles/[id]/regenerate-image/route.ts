@@ -1,0 +1,76 @@
+import { NextRequest, NextResponse } from "next/server";
+import { isCurrentRequestAuthenticated } from "@/lib/auth";
+import { uploadFeaturedImage } from "@/lib/cloudinary";
+import { generateFeaturedImage } from "@/lib/gemini";
+import { buildBloggerArticleHtml } from "@/lib/html-builder";
+import { getArticle, saveArticle } from "@/lib/storage";
+import { regenerateImageSchema } from "@/lib/validation";
+
+export const maxDuration = 60;
+
+type ParamsContext = { params: Promise<{ id: string }> };
+
+export async function POST(request: NextRequest, { params }: ParamsContext) {
+  const authenticated = await isCurrentRequestAuthenticated();
+  if (!authenticated) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const { id } = await params;
+  const existing = await getArticle(id);
+  if (!existing) {
+    return NextResponse.json({ error: "Article not found." }, { status: 404 });
+  }
+
+  let body: unknown = {};
+  try {
+    body = await request.json();
+  } catch {
+    body = {};
+  }
+
+  const parsed = regenerateImageSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: parsed.error.issues[0]?.message ?? "Invalid image prompt." },
+      { status: 400 }
+    );
+  }
+
+  try {
+    const generatedImage = await generateFeaturedImage({
+      toolName: existing.toolName,
+      imagePrompt: existing.imagePrompt,
+      customPrompt: parsed.data.customPrompt,
+    });
+
+    const uploaded = await uploadFeaturedImage({
+      buffer: generatedImage.buffer,
+      slug: existing.seo.urlSlug,
+    });
+
+    const bloggerHtml = buildBloggerArticleHtml({
+      bodyHtml: existing.bodyHtml,
+      toolName: existing.toolName,
+      youtubeVideoId: existing.youtubeVideoId,
+      featuredImageUrl: uploaded.secureUrl,
+      imageAltText: existing.seo.imageAltText,
+    });
+
+    const updated = await saveArticle({
+      ...existing,
+      featuredImageUrl: uploaded.secureUrl,
+      cloudinaryPublicId: uploaded.publicId,
+      imagePrompt: parsed.data.customPrompt?.trim() || existing.imagePrompt,
+      bloggerHtml,
+      errorMessage: undefined,
+      updatedAt: new Date().toISOString(),
+    });
+
+    return NextResponse.json({ article: updated });
+  } catch (err) {
+    const message =
+      err instanceof Error ? err.message : "Failed to regenerate featured image.";
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}

@@ -1,0 +1,96 @@
+import { NextRequest, NextResponse } from "next/server";
+import { isCurrentRequestAuthenticated } from "@/lib/auth";
+import { publishPostToBlogger } from "@/lib/blogger";
+import { buildBloggerArticleHtml } from "@/lib/html-builder";
+import { getArticle, saveArticle } from "@/lib/storage";
+import {
+  getMandatoryLabelForType,
+  normalizeBloggerLabels,
+  publishArticleSchema,
+} from "@/lib/validation";
+
+export const maxDuration = 60;
+
+type ParamsContext = { params: Promise<{ id: string }> };
+
+export async function POST(request: NextRequest, { params }: ParamsContext) {
+  const authenticated = await isCurrentRequestAuthenticated();
+  if (!authenticated) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const { id } = await params;
+  const existing = await getArticle(id);
+  if (!existing) {
+    return NextResponse.json({ error: "Article not found." }, { status: 404 });
+  }
+
+  let body: unknown = {};
+  try {
+    body = await request.json();
+  } catch {
+    body = {};
+  }
+
+  const parsed = publishArticleSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: parsed.error.issues[0]?.message ?? "Invalid publish options." },
+      { status: 400 }
+    );
+  }
+
+  const isDraft = parsed.data.mode === "draft";
+  const mandatoryLabel = getMandatoryLabelForType(existing.contentType);
+  const normalizedLabels = normalizeBloggerLabels(
+    existing.seo.labels,
+    mandatoryLabel
+  );
+  const finalHtml = buildBloggerArticleHtml({
+    bodyHtml: existing.bodyHtml,
+    toolName: existing.toolName,
+    youtubeVideoId: existing.youtubeVideoId,
+    featuredImageUrl: existing.featuredImageUrl,
+    imageAltText: existing.seo.imageAltText,
+  });
+
+  try {
+    const result = await publishPostToBlogger({
+      title: existing.seo.seoTitle,
+      content: finalHtml,
+      labels: normalizedLabels,
+      mandatoryLabel,
+      isDraft,
+      existingPostId: existing.bloggerPostId,
+      wasPreviouslyDraft: existing.status === "blogger_draft",
+    });
+
+    const now = new Date().toISOString();
+    const updated = await saveArticle({
+      ...existing,
+      seo: {
+        ...existing.seo,
+        labels: normalizedLabels,
+      },
+      bloggerHtml: finalHtml,
+      bloggerPostId: result.postId,
+      bloggerUrl: result.url,
+      status: result.status,
+      errorMessage: undefined,
+      publishedAt: result.status === "published" ? now : existing.publishedAt,
+      updatedAt: now,
+    });
+
+    return NextResponse.json({ article: updated });
+  } catch (err) {
+    const message =
+      err instanceof Error ? err.message : "Failed to publish to Blogger.";
+    await saveArticle({
+      ...existing,
+      status: existing.bloggerPostId ? existing.status : "failed",
+      errorMessage: message,
+      updatedAt: new Date().toISOString(),
+    });
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}

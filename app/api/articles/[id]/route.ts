@@ -1,0 +1,117 @@
+import { NextRequest, NextResponse } from "next/server";
+import { isCurrentRequestAuthenticated } from "@/lib/auth";
+import {
+  buildBloggerArticleHtml,
+  ensureYouTubeSectionInBody,
+} from "@/lib/html-builder";
+import { deleteArticle, getArticle, saveArticle } from "@/lib/storage";
+import {
+  getMandatoryLabelForType,
+  normalizeBloggerLabels,
+  updateArticleSchema,
+} from "@/lib/validation";
+
+type ParamsContext = { params: Promise<{ id: string }> };
+
+export async function GET(_request: NextRequest, { params }: ParamsContext) {
+  const authenticated = await isCurrentRequestAuthenticated();
+  if (!authenticated) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const { id } = await params;
+  const article = await getArticle(id);
+  if (!article) {
+    return NextResponse.json({ error: "Article not found." }, { status: 404 });
+  }
+  return NextResponse.json({ article });
+}
+
+export async function PATCH(request: NextRequest, { params }: ParamsContext) {
+  const authenticated = await isCurrentRequestAuthenticated();
+  if (!authenticated) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const { id } = await params;
+  const existing = await getArticle(id);
+  if (!existing) {
+    return NextResponse.json({ error: "Article not found." }, { status: 404 });
+  }
+
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 });
+  }
+
+  const parsed = updateArticleSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: parsed.error.issues[0]?.message ?? "Invalid article fields." },
+      { status: 400 }
+    );
+  }
+
+  const data = parsed.data;
+  const cleanBodyHtml = ensureYouTubeSectionInBody(
+    data.bodyHtml,
+    existing.toolName,
+    existing.youtubeVideoId
+  );
+  const labels = normalizeBloggerLabels(
+    data.labels,
+    getMandatoryLabelForType(existing.contentType)
+  );
+
+  const featuredImageUrl =
+    data.featuredImageUrl !== undefined
+      ? data.featuredImageUrl
+      : existing.featuredImageUrl;
+
+  const bloggerHtml = buildBloggerArticleHtml({
+    bodyHtml: cleanBodyHtml,
+    toolName: existing.toolName,
+    youtubeVideoId: existing.youtubeVideoId,
+    featuredImageUrl,
+    imageAltText: data.imageAltText,
+  });
+
+  const updated = await saveArticle({
+    ...existing,
+    featuredImageUrl,
+    errorMessage: featuredImageUrl ? undefined : existing.errorMessage,
+    status:
+      existing.status === "draft" && featuredImageUrl ? "ready" : existing.status,
+    seo: {
+      ...existing.seo,
+      seoTitle: data.seoTitle,
+      metaDescription: data.metaDescription,
+      urlSlug: data.urlSlug,
+      primaryKeyword: data.primaryKeyword,
+      secondaryKeywords: data.secondaryKeywords,
+      labels,
+      imageAltText: data.imageAltText,
+    },
+    bodyHtml: cleanBodyHtml,
+    bloggerHtml,
+    updatedAt: new Date().toISOString(),
+  });
+
+  return NextResponse.json({ article: updated });
+}
+
+export async function DELETE(_request: NextRequest, { params }: ParamsContext) {
+  const authenticated = await isCurrentRequestAuthenticated();
+  if (!authenticated) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const { id } = await params;
+  const deleted = await deleteArticle(id);
+  if (!deleted) {
+    return NextResponse.json({ error: "Article not found." }, { status: 404 });
+  }
+  return NextResponse.json({ ok: true });
+}
