@@ -23,6 +23,8 @@ interface AINewsGeneratorPanelProps {
   onGenerateNews: (values: {
     headline: string;
     sourceUrl: string;
+    sourceName?: string;
+    sourceSummary?: string;
     newsDate: string;
     youtubeUrl: string;
     additionalInstructions: string;
@@ -94,6 +96,8 @@ export function AINewsGeneratorPanel({
     onGenerateNews({
       headline: item.headline,
       sourceUrl: item.url,
+      sourceName: item.sourceName,
+      sourceSummary: item.summary,
       newsDate: item.publishedAt,
       youtubeUrl: youtubeUrl.trim(),
       additionalInstructions: additionalInstructions.trim(),

@@ -45,6 +45,8 @@ type GenerateRequest =
       payload: {
         headline: string;
         sourceUrl: string;
+        sourceName?: string;
+        sourceSummary?: string;
         newsDate: string;
         youtubeUrl: string;
         additionalInstructions: string;
@@ -215,6 +217,8 @@ export function DashboardClient({
   async function handleGenerateNews(payload: {
     headline: string;
     sourceUrl: string;
+    sourceName?: string;
+    sourceSummary?: string;
     newsDate: string;
     youtubeUrl: string;
     additionalInstructions: string;

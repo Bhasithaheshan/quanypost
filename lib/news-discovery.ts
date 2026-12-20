@@ -303,7 +303,8 @@ export async function fetchSourceArticleContext(
     const finalUrl = res.url || sourceUrl;
 
     const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
-    const title = titleMatch ? stripTags(titleMatch[1]) : "";
+    const rawTitle = titleMatch ? stripTags(titleMatch[1]) : "";
+    const title = /^google news$/i.test(rawTitle) ? "" : rawTitle;
 
     const cleaned = html
       .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, " ")

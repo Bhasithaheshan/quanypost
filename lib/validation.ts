@@ -51,6 +51,8 @@ export const generateNewsSchema = z.object({
     )
     .optional()
     .default(""),
+  sourceName: z.string().trim().max(120).optional().default(""),
+  sourceSummary: z.string().trim().max(1000).optional().default(""),
   newsDate: z.string().trim().max(80).optional().default(""),
   youtubeUrl: z
     .string()

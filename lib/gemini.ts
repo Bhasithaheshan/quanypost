@@ -153,6 +153,7 @@ function isKeyQuotaOrAuthError(err: unknown): boolean {
 function isModelUnavailableError(err: unknown): boolean {
   const message = err instanceof Error ? err.message : String(err);
   return (
+    /EMPTY_RESPONSE/i.test(message) ||
     /not found/i.test(message) ||
     /404/.test(message) ||
     /503/.test(message) ||
@@ -162,6 +163,30 @@ function isModelUnavailableError(err: unknown): boolean {
     /invalid model/i.test(message) ||
     /deprecated/i.test(message)
   );
+}
+
+/**
+ * Safely extracts text from a Gemini response across SDK text getter and candidate parts.
+ */
+function extractResponseText(response: {
+  text?: string;
+  candidates?: Array<{
+    finishReason?: string;
+    content?: {
+      parts?: Array<{ text?: string; thought?: boolean }>;
+    };
+  }>;
+}): string {
+  const direct = response.text?.trim();
+  if (direct) return direct;
+
+  const parts = response.candidates?.[0]?.content?.parts ?? [];
+  const joined = parts
+    .filter((p) => !p.thought && typeof p.text === "string")
+    .map((p) => p.text ?? "")
+    .join("")
+    .trim();
+  return joined;
 }
 
 export function formatGeminiError(err: unknown, context: string): Error {
@@ -301,44 +326,58 @@ export async function researchAITool(
     .join("\n");
 
   let response;
+  let researchBrief = "";
   try {
-    response = await runWithKeyAndModelFallback(
+    const groundedResult = await runWithKeyAndModelFallback(
       "search",
       getTextModelCandidates(),
-      (ai, model) =>
-        ai.models.generateContent({
+      async (ai, model) => {
+        const res = await ai.models.generateContent({
           model,
           contents: prompt,
           config: {
             tools: [{ googleSearch: {} }],
             temperature: 0.3,
           },
-        })
-    );
-  } catch (err) {
-    if (isKeyQuotaOrAuthError(err)) {
-      try {
-        response = await runWithKeyAndModelFallback(
-          "text",
-          getTextModelCandidates(),
-          (ai, model) =>
-            ai.models.generateContent({
-              model,
-              contents: prompt,
-              config: {
-                temperature: 0.25,
-              },
-            })
-        );
-      } catch (fallbackErr) {
-        throw formatGeminiError(fallbackErr, "Research failed");
+        });
+        const text = extractResponseText(res);
+        if (!text) {
+          throw new Error(`EMPTY_RESPONSE from ${model}`);
+        }
+        return { res, text };
       }
-    } else {
-      throw formatGeminiError(err, "Research failed");
+    );
+    response = groundedResult.res;
+    researchBrief = groundedResult.text;
+  } catch {
+    // Grounding may hit 429/403 on free tier or return empty parts on some queries;
+    // fall back to standard text generation across all keys & models.
+    try {
+      const textResult = await runWithKeyAndModelFallback(
+        "text",
+        getTextModelCandidates(),
+        async (ai, model) => {
+          const res = await ai.models.generateContent({
+            model,
+            contents: prompt,
+            config: {
+              temperature: 0.25,
+            },
+          });
+          const text = extractResponseText(res);
+          if (!text) {
+            throw new Error(`EMPTY_RESPONSE from ${model}`);
+          }
+          return { res, text };
+        }
+      );
+      response = textResult.res;
+      researchBrief = textResult.text;
+    } catch (fallbackErr) {
+      throw formatGeminiError(fallbackErr, "Research failed");
     }
   }
 
-  const researchBrief = response.text?.trim() ?? "";
   if (!researchBrief) {
     throw new Error(`Gemini returned an empty research brief for "${toolName}".`);
   }
@@ -647,10 +686,19 @@ export async function generateFeaturedImage(params: {
 export async function researchAINews(params: {
   headline: string;
   sourceUrl?: string;
+  sourceName?: string;
+  sourceSummary?: string;
   newsDate?: string;
   additionalInstructions: string;
 }): Promise<ResearchResult> {
-  const { headline, sourceUrl, newsDate, additionalInstructions } = params;
+  const {
+    headline,
+    sourceUrl,
+    sourceName,
+    sourceSummary,
+    newsDate,
+    additionalInstructions,
+  } = params;
 
   const scrapedSource = sourceUrl
     ? await fetchSourceArticleContext(sourceUrl)
@@ -658,8 +706,10 @@ export async function researchAINews(params: {
 
   const contextLines = [
     `News Headline / Story: "${headline}"`,
+    sourceName ? `Reported Outlet: ${sourceName}` : "",
     newsDate ? `Reported Date: ${newsDate}` : `Current Date: ${new Date().toISOString().slice(0, 10)}`,
     sourceUrl ? `Primary Source URL: ${scrapedSource?.finalUrl || sourceUrl}` : "",
+    sourceSummary ? `Verified Feed Summary: ${sourceSummary}` : "",
     additionalInstructions
       ? `Publisher Instructions: ${additionalInstructions}`
       : "",
@@ -684,48 +734,60 @@ export async function researchAINews(params: {
     "",
     "CRITICAL RULES:",
     "- NEVER fabricate quotes, stats, benchmarks, dates, or URLs.",
-    "- If the excerpt only covers part of the story, stick strictly to verifiable facts.",
+    "- If the excerpt only covers part of the story, stick strictly to verifiable facts and context.",
   ].join("\n");
 
   let response;
+  let researchBrief = "";
   try {
-    response = await runWithKeyAndModelFallback(
+    const groundedResult = await runWithKeyAndModelFallback(
       "search",
       getTextModelCandidates(),
-      (ai, model) =>
-        ai.models.generateContent({
+      async (ai, model) => {
+        const res = await ai.models.generateContent({
           model,
           contents: prompt,
           config: {
             tools: [{ googleSearch: {} }],
             temperature: 0.25,
           },
-        })
-    );
-  } catch (err) {
-    if (isKeyQuotaOrAuthError(err)) {
-      try {
-        response = await runWithKeyAndModelFallback(
-          "text",
-          getTextModelCandidates(),
-          (ai, model) =>
-            ai.models.generateContent({
-              model,
-              contents: prompt,
-              config: {
-                temperature: 0.25,
-              },
-            })
-        );
-      } catch (fallbackErr) {
-        throw formatGeminiError(fallbackErr, "AI News research failed");
+        });
+        const text = extractResponseText(res);
+        if (!text) {
+          throw new Error(`EMPTY_RESPONSE from ${model}`);
+        }
+        return { res, text };
       }
-    } else {
-      throw formatGeminiError(err, "AI News research failed");
+    );
+    response = groundedResult.res;
+    researchBrief = groundedResult.text;
+  } catch {
+    try {
+      const textResult = await runWithKeyAndModelFallback(
+        "text",
+        getTextModelCandidates(),
+        async (ai, model) => {
+          const res = await ai.models.generateContent({
+            model,
+            contents: prompt,
+            config: {
+              temperature: 0.25,
+            },
+          });
+          const text = extractResponseText(res);
+          if (!text) {
+            throw new Error(`EMPTY_RESPONSE from ${model}`);
+          }
+          return { res, text };
+        }
+      );
+      response = textResult.res;
+      researchBrief = textResult.text;
+    } catch (fallbackErr) {
+      throw formatGeminiError(fallbackErr, "AI News research failed");
     }
   }
 
-  const researchBrief = response.text?.trim() ?? "";
   if (!researchBrief) {
     throw new Error(`Gemini returned an empty research brief for "${headline}".`);
   }
@@ -737,7 +799,10 @@ export async function researchAINews(params: {
     const resolved = scrapedSource?.finalUrl || sourceUrl;
     seenUrls.add(resolved);
     sources.push({
-      title: scrapedSource?.title || new URL(resolved).hostname.replace(/^www\./, ""),
+      title:
+        scrapedSource?.title ||
+        sourceName ||
+        new URL(resolved).hostname.replace(/^www\./, ""),
       url: resolved,
     });
   }

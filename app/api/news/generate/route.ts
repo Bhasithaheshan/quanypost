@@ -50,6 +50,8 @@ export async function POST(request: NextRequest) {
   const {
     headline,
     sourceUrl,
+    sourceName,
+    sourceSummary,
     newsDate,
     youtubeUrl,
     additionalInstructions,
@@ -120,6 +122,8 @@ export async function POST(request: NextRequest) {
         const research = await researchAINews({
           headline,
           sourceUrl,
+          sourceName,
+          sourceSummary,
           newsDate,
           additionalInstructions,
         });
