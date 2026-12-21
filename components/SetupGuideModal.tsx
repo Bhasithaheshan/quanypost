@@ -64,8 +64,8 @@ export function SetupGuideModal({
 
         <SetupStep
           number={1}
-          title="Google Gemini API Key (Article Research, Writing & 16:9 Image)"
-          done={Boolean(status?.geminiConfigured)}
+          title="Google Gemini & Cloudflare Workers AI (Connect in Sidebar API Menu)"
+          done={Boolean(status?.geminiConfigured && status?.cloudflareConfigured)}
         >
           <ol className="list-decimal ml-5 space-y-1 text-xs">
             <li>
@@ -81,13 +81,13 @@ export function SetupGuideModal({
               and create an API key.
             </li>
             <li>
-              Add <code>GEMINI_API_KEY=...</code> (single key) or multiple
-              failover keys using{" "}
-              <code>GEMINI_API_KEYS=key1,key2,key3</code> (or{" "}
-              <code>GEMINI_API_KEY_1</code>, <code>GEMINI_API_KEY_2</code>, ...)
-              in <code>.env.local</code> and Vercel Environment Variables. When
-              one key hits a quota limit, the system shifts automatically to the
-              next key.
+              Manage up to <strong>10 Gemini API keys</strong> and{" "}
+              <strong>10 Cloudflare Workers AI accounts</strong> directly in the
+              sidebar <strong>API</strong> menu, or set{" "}
+              <code>GEMINI_API_KEYS</code>, <code>CLOUDFLARE_ACCOUNT_ID</code>,
+              and <code>CLOUDFLARE_API_TOKEN</code> in Vercel Environment
+              Variables. When one key hits a quota or daily neuron limit, the
+              system shifts automatically to the next key.
             </li>
           </ol>
         </SetupStep>

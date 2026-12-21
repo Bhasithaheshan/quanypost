@@ -1,16 +1,25 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { Redis } from "@upstash/redis";
-import type { ArticleRecord, BlueskyAccountStored } from "./types";
+import type {
+  ArticleRecord,
+  BlueskyAccountStored,
+  CloudflareCredentialStored,
+  GeminiApiKeyStored,
+} from "./types";
 
 const ARTICLES_KEY = "ai_beyond:ai_tools:articles";
 const OAUTH_TOKEN_KEY = "ai_beyond:ai_tools:google_refresh_token";
 const BLUESKY_ACCOUNT_KEY = "ai_beyond:ai_tools:bluesky_account";
+const GEMINI_KEYS_STORAGE_KEY = "ai_beyond:ai_tools:gemini_api_keys";
+const CLOUDFLARE_ACCOUNTS_STORAGE_KEY = "ai_beyond:ai_tools:cloudflare_ai_accounts";
 
 interface LocalStoreData {
   articles: ArticleRecord[];
   googleRefreshToken?: string;
   blueskyAccount?: BlueskyAccountStored;
+  geminiApiKeys?: GeminiApiKeyStored[];
+  cloudflareAccounts?: CloudflareCredentialStored[];
 }
 
 export type StorageBackendType = "upstash-redis" | "local-file" | "ephemeral-tmp";
@@ -66,6 +75,12 @@ async function readLocalStore(): Promise<LocalStoreData> {
         typeof parsed.blueskyAccount.appPasswordEncrypted === "string"
           ? parsed.blueskyAccount
           : undefined,
+      geminiApiKeys: Array.isArray(parsed.geminiApiKeys)
+        ? parsed.geminiApiKeys
+        : [],
+      cloudflareAccounts: Array.isArray(parsed.cloudflareAccounts)
+        ? parsed.cloudflareAccounts
+        : [],
     };
   } catch {
     return { articles: [] };
@@ -267,5 +282,55 @@ export async function deleteBlueskyAccount(): Promise<void> {
   }
   const store = await readLocalStore();
   delete store.blueskyAccount;
+  await writeLocalStore(store);
+}
+
+export async function listStoredGeminiKeys(): Promise<GeminiApiKeyStored[]> {
+  const redis = getRedisClient();
+  if (redis) {
+    const stored = await redis.get<GeminiApiKeyStored[]>(GEMINI_KEYS_STORAGE_KEY);
+    return Array.isArray(stored) ? stored : [];
+  }
+  const store = await readLocalStore();
+  return Array.isArray(store.geminiApiKeys) ? store.geminiApiKeys : [];
+}
+
+export async function saveStoredGeminiKeys(
+  keys: GeminiApiKeyStored[]
+): Promise<void> {
+  const redis = getRedisClient();
+  if (redis) {
+    await redis.set(GEMINI_KEYS_STORAGE_KEY, keys);
+    return;
+  }
+  const store = await readLocalStore();
+  store.geminiApiKeys = keys;
+  await writeLocalStore(store);
+}
+
+export async function listStoredCloudflareAccounts(): Promise<
+  CloudflareCredentialStored[]
+> {
+  const redis = getRedisClient();
+  if (redis) {
+    const stored = await redis.get<CloudflareCredentialStored[]>(
+      CLOUDFLARE_ACCOUNTS_STORAGE_KEY
+    );
+    return Array.isArray(stored) ? stored : [];
+  }
+  const store = await readLocalStore();
+  return Array.isArray(store.cloudflareAccounts) ? store.cloudflareAccounts : [];
+}
+
+export async function saveStoredCloudflareAccounts(
+  accounts: CloudflareCredentialStored[]
+): Promise<void> {
+  const redis = getRedisClient();
+  if (redis) {
+    await redis.set(CLOUDFLARE_ACCOUNTS_STORAGE_KEY, accounts);
+    return;
+  }
+  const store = await readLocalStore();
+  store.cloudflareAccounts = accounts;
   await writeLocalStore(store);
 }

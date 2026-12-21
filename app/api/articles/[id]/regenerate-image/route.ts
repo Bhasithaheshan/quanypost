@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isCurrentRequestAuthenticated } from "@/lib/auth";
 import { uploadFeaturedImage } from "@/lib/cloudinary";
-import { generateFeaturedImage } from "@/lib/gemini";
+import { generateEditorialFeaturedImage } from "@/lib/image-generation";
 import { buildBloggerArticleHtml } from "@/lib/html-builder";
 import { getArticle, saveArticle } from "@/lib/storage";
 import { regenerateImageSchema } from "@/lib/validation";
@@ -38,7 +38,7 @@ export async function POST(request: NextRequest, { params }: ParamsContext) {
   }
 
   try {
-    const generatedImage = await generateFeaturedImage({
+    const generatedImage = await generateEditorialFeaturedImage({
       toolName: existing.toolName,
       imagePrompt: existing.imagePrompt,
       customPrompt: parsed.data.customPrompt,

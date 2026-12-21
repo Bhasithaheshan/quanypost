@@ -1,5 +1,7 @@
 export type ArticleContentType = "ai-tools" | "ai-news";
-export type StudioView = ArticleContentType | "accounts";
+export type StudioView = ArticleContentType | "accounts" | "apis";
+
+export const MAX_DASHBOARD_API_KEYS = 10;
 
 export type GenerationStageId =
   | "researching"
@@ -40,7 +42,8 @@ export const GENERATION_STAGES: GenerationStageInfo[] = [
     id: "generating_image",
     stepNumber: 4,
     label: "Creating Featured Image",
-    description: "Generating a bespoke 16:9 editorial tech visual with Google Gemini.",
+    description:
+      "Generating a bespoke 16:9 editorial tech visual with Workers AI / Gemini.",
   },
   {
     id: "uploading_image",
@@ -135,6 +138,40 @@ export interface BlueskyAccountStored extends BlueskyAccountPublic {
   appPasswordEncrypted: string;
 }
 
+export interface GeminiApiKeyPublic {
+  id: string;
+  label: string;
+  maskedKey: string;
+  addedAt: string;
+}
+
+export interface GeminiApiKeyStored extends GeminiApiKeyPublic {
+  encryptedKey: string;
+}
+
+export interface CloudflareCredentialPublic {
+  id: string;
+  label: string;
+  accountId: string;
+  maskedToken: string;
+  model?: string;
+  addedAt: string;
+}
+
+export interface CloudflareCredentialStored extends CloudflareCredentialPublic {
+  encryptedToken: string;
+}
+
+export interface ApiKeysConfigPublic {
+  maxPerProvider: number;
+  geminiKeys: GeminiApiKeyPublic[];
+  envGeminiKeyCount: number;
+  totalGeminiKeys: number;
+  cloudflareAccounts: CloudflareCredentialPublic[];
+  envCloudflareCount: number;
+  totalCloudflareAccounts: number;
+}
+
 export interface NewsDiscoveryItem {
   id: string;
   headline: string;
@@ -168,6 +205,8 @@ export interface SystemStatus {
   authConfigured: boolean;
   geminiConfigured: boolean;
   geminiKeyCount: number;
+  cloudflareConfigured: boolean;
+  cloudflareAccountCount: number;
   cloudinaryConfigured: boolean;
   bloggerConfigured: boolean;
   bloggerConnected: boolean;

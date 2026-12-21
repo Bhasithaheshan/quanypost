@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   GENERATION_STAGES,
+  type ApiKeysConfigPublic,
   type ArticleRecord,
   type BlueskyAccountPublic,
   type GenerationStageId,
@@ -12,6 +13,7 @@ import {
   type SystemStatus,
 } from "@/lib/types";
 import { AccountsPanel } from "./AccountsPanel";
+import { ApiKeysPanel } from "./ApiKeysPanel";
 import { AINewsGeneratorPanel } from "./AINewsGeneratorPanel";
 import {
   ArticleGeneratorForm,
@@ -28,6 +30,7 @@ interface DashboardClientProps {
   initialStatus: SystemStatus;
   initialArticles: ArticleRecord[];
   initialBlueskyAccount: BlueskyAccountPublic | null;
+  initialApiConfig: ApiKeysConfigPublic;
 }
 
 type GenerateRequest =
@@ -58,12 +61,15 @@ export function DashboardClient({
   initialStatus,
   initialArticles,
   initialBlueskyAccount,
+  initialApiConfig,
 }: DashboardClientProps) {
   const router = useRouter();
 
   const [status, setStatus] = useState<SystemStatus>(initialStatus);
   const [blueskyAccount, setBlueskyAccount] =
     useState<BlueskyAccountPublic | null>(initialBlueskyAccount);
+  const [apiConfig, setApiConfig] =
+    useState<ApiKeysConfigPublic>(initialApiConfig);
   const [articles, setArticles] = useState<ArticleRecord[]>(initialArticles);
   const [selectedArticleId, setSelectedArticleId] = useState<string | null>(
     initialArticles[0]?.id ?? null
@@ -359,6 +365,17 @@ export function DashboardClient({
     }));
   }
 
+  function handleApiConfigChanged(nextConfig: ApiKeysConfigPublic) {
+    setApiConfig(nextConfig);
+    setStatus((prev) => ({
+      ...prev,
+      geminiConfigured: nextConfig.totalGeminiKeys > 0,
+      geminiKeyCount: nextConfig.totalGeminiKeys,
+      cloudflareConfigured: nextConfig.totalCloudflareAccounts > 0,
+      cloudflareAccountCount: nextConfig.totalCloudflareAccounts,
+    }));
+  }
+
   function scrollToWorkspaceTop() {
     mainScrollRef.current?.scrollTo({ top: 0, behavior: "smooth" });
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -382,9 +399,12 @@ export function DashboardClient({
         toolsCount={toolsCount}
         newsCount={newsArticles.length}
         blueskyConnected={Boolean(blueskyAccount)}
+        totalApiCount={
+          apiConfig.totalGeminiKeys + apiConfig.totalCloudflareAccounts
+        }
         onJumpToTop={scrollToWorkspaceTop}
         onJumpToHistory={(cat) => {
-          if (studioMode === "accounts") {
+          if (studioMode === "accounts" || studioMode === "apis") {
             setStudioMode(cat === "ai-news" ? "ai-news" : "ai-tools");
           }
           if (cat) setHistoryCategoryFilter(cat);
@@ -417,6 +437,11 @@ export function DashboardClient({
               <AccountsPanel
                 blueskyAccount={blueskyAccount}
                 onAccountChanged={handleBlueskyAccountChanged}
+              />
+            ) : studioMode === "apis" ? (
+              <ApiKeysPanel
+                apiConfig={apiConfig}
+                onConfigChanged={handleApiConfigChanged}
               />
             ) : (
               <>

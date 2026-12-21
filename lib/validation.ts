@@ -164,6 +164,60 @@ export const postBlueskySchema = z.object({
     .max(1000),
 });
 
+export const addGeminiApiKeySchema = z.object({
+  provider: z.literal("gemini"),
+  label: z.string().trim().max(50, "Label must be 50 characters or less.").optional(),
+  apiKey: z
+    .string()
+    .trim()
+    .min(16, "Enter a valid Google Gemini API key.")
+    .max(256)
+    .refine((val) => !/\s/.test(val), "API key cannot contain spaces."),
+});
+
+export const addCloudflareCredentialSchema = z.object({
+  provider: z.literal("cloudflare"),
+  label: z.string().trim().max(50, "Label must be 50 characters or less.").optional(),
+  accountId: z
+    .string()
+    .trim()
+    .min(16, "Enter a valid Cloudflare Account ID.")
+    .max(80)
+    .refine(
+      (val) => /^[a-z0-9-]+$/i.test(val),
+      "Cloudflare Account ID must contain only letters and numbers."
+    ),
+  apiToken: z
+    .string()
+    .trim()
+    .min(16, "Enter a valid Cloudflare Workers AI API token.")
+    .max(256)
+    .refine((val) => !/\s/.test(val), "API token cannot contain spaces."),
+  model: z
+    .string()
+    .trim()
+    .max(120)
+    .optional(),
+});
+
+export const addApiCredentialSchema = z.discriminatedUnion("provider", [
+  addGeminiApiKeySchema,
+  addCloudflareCredentialSchema,
+]);
+
+export const apiCredentialActionSchema = z.object({
+  provider: z.enum(["gemini", "cloudflare"]),
+  id: z.string().trim().min(1, "Credential ID is required.").max(120),
+});
+
+export function maskSecret(value: string, prefixLen = 6, suffixLen = 4): string {
+  const trimmed = value.trim();
+  if (trimmed.length <= prefixLen + suffixLen + 2) {
+    return `${trimmed.slice(0, 3)}••••${trimmed.slice(-2)}`;
+  }
+  return `${trimmed.slice(0, prefixLen)}••••••${trimmed.slice(-suffixLen)}`;
+}
+
 /**
  * Ensures the mandatory primary label ("AI Tools" or "AI News") is always first,
  * deduplicates case-insensitively, and caps total labels to avoid over-tagging.

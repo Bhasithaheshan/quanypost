@@ -39,6 +39,14 @@ export function HeaderBar({
                   }
                 />
                 <StatusPill
+                  ok={status.cloudflareConfigured}
+                  label={
+                    status.cloudflareAccountCount > 1
+                      ? `Workers AI (${status.cloudflareAccountCount} keys)`
+                      : "Workers AI"
+                  }
+                />
+                <StatusPill
                   ok={status.cloudinaryConfigured}
                   label="Cloudinary"
                 />

@@ -3,10 +3,10 @@ import { isCurrentRequestAuthenticated } from "@/lib/auth";
 import { listRecentBloggerPosts } from "@/lib/blogger";
 import { uploadFeaturedImage } from "@/lib/cloudinary";
 import {
-  generateFeaturedImage,
   generateNewsArticleAndSeo,
   researchAINews,
 } from "@/lib/gemini";
+import { generateEditorialFeaturedImage } from "@/lib/image-generation";
 import {
   buildBloggerArticleHtml,
   ensureYouTubeSectionInBody,
@@ -161,11 +161,11 @@ export async function POST(request: NextRequest) {
         send({
           type: "progress",
           stage: "generating_image",
-          message: "Generating 16:9 editorial AI news cover image with Gemini...",
+          message: "Generating 16:9 editorial AI news cover image with Workers AI / Gemini...",
         });
 
         try {
-          const imageResult = await generateFeaturedImage({
+          const imageResult = await generateEditorialFeaturedImage({
             toolName: headline,
             imagePrompt: generated.imagePrompt,
           });

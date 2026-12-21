@@ -1,18 +1,22 @@
 import { isAuthConfigured } from "./auth";
 import { isBloggerEnvConfigured, verifyBloggerConnection } from "./blogger";
+import { getAllCloudflareCredentials } from "./cloudflare-ai";
 import { isCloudinaryConfigured } from "./cloudinary";
-import { getGeminiKeyCount } from "./gemini";
+import { getGeminiKeyCountAsync } from "./gemini";
 import { getBlueskyAccount, getStorageInfo } from "./storage";
 import type { SystemStatus } from "./types";
 
 export async function getSystemStatus(
   authenticated: boolean
 ): Promise<SystemStatus> {
-  const [storage, blueskyAccount] = await Promise.all([
-    Promise.resolve(getStorageInfo()),
-    getBlueskyAccount(),
-  ]);
-  const geminiKeyCount = getGeminiKeyCount();
+  const [storage, blueskyAccount, geminiKeyCount, cloudflareCreds] =
+    await Promise.all([
+      Promise.resolve(getStorageInfo()),
+      getBlueskyAccount(),
+      getGeminiKeyCountAsync(),
+      getAllCloudflareCredentials(),
+    ]);
+  const cloudflareAccountCount = cloudflareCreds.length;
   const bloggerConfigured = isBloggerEnvConfigured();
   const bloggerStatus = bloggerConfigured
     ? await verifyBloggerConnection()
@@ -23,6 +27,8 @@ export async function getSystemStatus(
     authConfigured: isAuthConfigured(),
     geminiConfigured: geminiKeyCount > 0,
     geminiKeyCount,
+    cloudflareConfigured: cloudflareAccountCount > 0,
+    cloudflareAccountCount,
     cloudinaryConfigured: isCloudinaryConfigured(),
     bloggerConfigured,
     bloggerConnected: bloggerStatus.connected,

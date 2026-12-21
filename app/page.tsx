@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { DashboardClient } from "@/components/DashboardClient";
+import { getPublicApiKeysConfig } from "@/lib/api-config";
 import { isCurrentRequestAuthenticated } from "@/lib/auth";
 import { getSystemStatus } from "@/lib/status";
 import { getBlueskyAccount, listArticles } from "@/lib/storage";
@@ -12,11 +13,13 @@ async function DashboardLoader() {
     redirect("/login");
   }
 
-  const [initialStatus, initialArticles, storedBluesky] = await Promise.all([
-    getSystemStatus(authenticated),
-    listArticles(),
-    getBlueskyAccount(),
-  ]);
+  const [initialStatus, initialArticles, storedBluesky, initialApiConfig] =
+    await Promise.all([
+      getSystemStatus(authenticated),
+      listArticles(),
+      getBlueskyAccount(),
+      getPublicApiKeysConfig(),
+    ]);
 
   const initialBlueskyAccount: BlueskyAccountPublic | null = storedBluesky
     ? {
@@ -33,6 +36,7 @@ async function DashboardLoader() {
       initialStatus={initialStatus}
       initialArticles={initialArticles}
       initialBlueskyAccount={initialBlueskyAccount}
+      initialApiConfig={initialApiConfig}
     />
   );
 }

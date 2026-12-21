@@ -9,19 +9,22 @@ import { YOUTUBE_EMBED_PLACEHOLDER } from "./html-builder";
 import { fetchSourceArticleContext } from "./news-discovery";
 import { buildFallbackBlueskyText, countGraphemes } from "./bluesky";
 import type { ArticleRecord } from "./types";
+import { decryptSecret } from "./crypto";
+import { listStoredGeminiKeys } from "./storage";
 
 type GeminiCapability = "search" | "text" | "image";
 
 // In-memory per-key+capability cooldown timestamps (epoch ms)
 const keyCooldownUntil = new Map<string, number>();
+let lastKnownGeminiKeyCount = 0;
 
 /**
- * Collects all configured Gemini API keys in priority order:
+ * Collects Gemini API keys configured via environment variables:
  * 1. GEMINI_API_KEY
  * 2. GEMINI_API_KEYS (comma, semicolon, or newline separated)
  * 3. GEMINI_API_KEY_1, GEMINI_API_KEY_2, ... (sorted numerically)
  */
-export function getGeminiApiKeys(): string[] {
+export function getEnvGeminiApiKeys(): string[] {
   const rawKeys: string[] = [];
 
   const primary = process.env.GEMINI_API_KEY?.trim();
@@ -64,15 +67,59 @@ export function getGeminiApiKeys(): string[] {
   return uniqueKeys;
 }
 
-export function getGeminiKeyCount(): number {
-  return getGeminiApiKeys().length;
+/**
+ * Returns all Gemini API keys (Dashboard-saved keys + Environment variables), deduplicated.
+ */
+export async function getGeminiApiKeysAsync(): Promise<string[]> {
+  const stored = await listStoredGeminiKeys();
+  const dashboardKeys: string[] = [];
+
+  for (const item of stored) {
+    try {
+      const plain = decryptSecret(item.encryptedKey).trim();
+      if (plain && !plain.startsWith("your-")) {
+        dashboardKeys.push(plain);
+      }
+    } catch {
+      // Skip corrupted or mismatched-secret entries
+    }
+  }
+
+  const combined = [...dashboardKeys, ...getEnvGeminiApiKeys()];
+  const seen = new Set<string>();
+  const uniqueKeys: string[] = [];
+  for (const key of combined) {
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    uniqueKeys.push(key);
+  }
+
+  lastKnownGeminiKeyCount = uniqueKeys.length;
+  return uniqueKeys;
 }
 
-function getOrderedKeys(capability: GeminiCapability): string[] {
-  const keys = getGeminiApiKeys();
+export function getGeminiApiKeys(): string[] {
+  return getEnvGeminiApiKeys();
+}
+
+export function getGeminiKeyCount(): number {
+  return Math.max(lastKnownGeminiKeyCount, getEnvGeminiApiKeys().length);
+}
+
+export async function getGeminiKeyCountAsync(): Promise<number> {
+  const keys = await getGeminiApiKeysAsync();
+  return keys.length;
+}
+
+export function clearGeminiCooldowns(): void {
+  keyCooldownUntil.clear();
+}
+
+async function getOrderedKeys(capability: GeminiCapability): Promise<string[]> {
+  const keys = await getGeminiApiKeysAsync();
   if (keys.length === 0) {
     throw new Error(
-      "No Gemini API key configured. Set GEMINI_API_KEY, GEMINI_API_KEYS, or GEMINI_API_KEY_1 / GEMINI_API_KEY_2 in your environment variables."
+      "No Gemini API key configured. Add a Gemini API key in the API menu or set GEMINI_API_KEY in your environment variables."
     );
   }
 
@@ -93,6 +140,37 @@ function getOrderedKeys(capability: GeminiCapability): string[] {
 
   // Try non-cooled keys first; only fall back to cooled keys if every key is cooling down
   return active.length > 0 ? [...active, ...cooling] : cooling;
+}
+
+/**
+ * Verifies a Gemini API key by listing available models cleanly.
+ */
+export async function testGeminiApiKey(
+  apiKey: string
+): Promise<{ ok: boolean; message: string }> {
+  const trimmed = apiKey.trim();
+  const res = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models?pageSize=1&key=${encodeURIComponent(
+      trimmed
+    )}`,
+    {
+      method: "GET",
+      signal: AbortSignal.timeout(12_000),
+    }
+  );
+
+  if (res.ok) {
+    return { ok: true, message: "Gemini API key is valid and active." };
+  }
+
+  const payload = (await res.json().catch(() => null)) as {
+    error?: { message?: string };
+  } | null;
+  const errMsg = payload?.error?.message || `HTTP ${res.status}`;
+  return {
+    ok: false,
+    message: `Gemini API key check failed (${res.status}): ${errMsg}`,
+  };
 }
 
 function markKeyCooldown(
@@ -243,7 +321,7 @@ async function runWithKeyAndModelFallback<T>(
   models: string[],
   runner: (ai: GoogleGenAI, model: string) => Promise<T>
 ): Promise<T> {
-  const keys = getOrderedKeys(capability);
+  const keys = await getOrderedKeys(capability);
   let lastError: unknown;
 
   // Pass 1: Shift keys immediately on key/quota errors, fallback models on model errors
