@@ -6,7 +6,6 @@ import {
   ChevronsLeft,
   ChevronsRight,
   ExternalLink,
-  History,
   KeyRound,
   Link2,
   LogOut,
@@ -16,18 +15,15 @@ import {
   Sparkles,
   Wrench,
 } from "lucide-react";
-import type { ArticleContentType, StudioView } from "@/lib/types";
+import type { StudioView } from "@/lib/types";
 
 interface SideNavBarProps {
   activeMode: StudioView;
   onSelectMode: (mode: StudioView) => void;
-  totalArticles: number;
   toolsCount: number;
   newsCount: number;
   blueskyConnected: boolean;
   totalApiCount: number;
-  onJumpToTop?: () => void;
-  onJumpToHistory: (categoryFilter?: "all" | ArticleContentType) => void;
   onOpenSetupGuide: () => void;
   bloggerBlogUrl?: string;
   authConfigured: boolean;
@@ -135,12 +131,10 @@ function SidebarNavButton({
 export function SideNavBar({
   activeMode,
   onSelectMode,
-  totalArticles,
   toolsCount,
   newsCount,
   blueskyConnected,
   totalApiCount,
-  onJumpToHistory,
   onOpenSetupGuide,
   bloggerBlogUrl,
   authConfigured,
@@ -236,15 +230,6 @@ export function SideNavBar({
           >
             <KeyRound className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span className="hidden sm:inline">API</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onJumpToHistory("all")}
-            title="Jump to Article History"
-            className="inline-flex items-center justify-center min-h-[40px] min-w-[40px] rounded-xl border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.06] cursor-pointer shrink-0"
-          >
-            <History className="h-4 w-4" aria-hidden="true" />
-            <span className="sr-only">History</span>
           </button>
         </div>
       </div>
@@ -363,15 +348,6 @@ export function SideNavBar({
               badgeTone={totalApiCount > 0 ? "connected" : "neutral"}
               title={`API (${totalApiCount} active keys)`}
               onClick={() => onSelectMode("apis")}
-            />
-
-            <SidebarNavButton
-              icon={<History className="h-4 w-4" aria-hidden="true" />}
-              label="History"
-              collapsed={collapsed}
-              badge={totalArticles}
-              title={`History (${totalArticles})`}
-              onClick={() => onJumpToHistory("all")}
             />
           </nav>
         </div>

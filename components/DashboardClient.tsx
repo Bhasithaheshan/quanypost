@@ -448,25 +448,12 @@ export function DashboardClient({
           setDuplicates([]);
           scrollToWorkspaceTop();
         }}
-        totalArticles={articles.length}
         toolsCount={toolsCount}
         newsCount={newsArticles.length}
         blueskyConnected={Boolean(blueskyAccount)}
         totalApiCount={
           apiConfig.totalGeminiKeys + apiConfig.totalCloudflareAccounts
         }
-        onJumpToTop={scrollToWorkspaceTop}
-        onJumpToHistory={(cat) => {
-          if (studioMode === "accounts" || studioMode === "apis") {
-            setStudioMode(cat === "ai-news" ? "ai-news" : "ai-tools");
-          }
-          if (cat) setHistoryCategoryFilter(cat);
-          setTimeout(() => {
-            document
-              .getElementById("article-history-section")
-              ?.scrollIntoView({ behavior: "smooth" });
-          }, 50);
-        }}
         onOpenSetupGuide={() => setSetupOpen(true)}
         bloggerBlogUrl={status.bloggerBlogUrl}
         authConfigured={status.authConfigured}
