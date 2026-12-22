@@ -80,6 +80,8 @@ export function DashboardClient({
   >("all");
   const [setupOpen, setSetupOpen] = useState(false);
   const mainScrollRef = useRef<HTMLElement | null>(null);
+  const leftPanelScrollRef = useRef<HTMLDivElement | null>(null);
+  const rightPanelScrollRef = useRef<HTMLDivElement | null>(null);
 
   // Generation pipeline state
   const [isGenerating, setIsGenerating] = useState(false);
@@ -119,7 +121,7 @@ export function DashboardClient({
     setActiveStage("researching");
     setCompletedStages([]);
     setIsGenerating(true);
-    scrollToWorkspaceTop();
+    scrollLeftPanelToTop();
 
     const endpoint =
       req.mode === "ai-news" ? "/api/news/generate" : "/api/articles/generate";
@@ -413,7 +415,21 @@ export function DashboardClient({
     }));
   }
 
+  function scrollLeftPanelToTop() {
+    leftPanelScrollRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+    mainScrollRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function scrollRightPanelToTop() {
+    rightPanelScrollRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+    mainScrollRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
   function scrollToWorkspaceTop() {
+    leftPanelScrollRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+    rightPanelScrollRef.current?.scrollTo({ top: 0, behavior: "smooth" });
     mainScrollRef.current?.scrollTo({ top: 0, behavior: "smooth" });
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -457,8 +473,8 @@ export function DashboardClient({
         onLogout={handleLogout}
       />
 
-      {/* Right Shell: Separate Horizontal Top Navbar + Independent Scrolling Main Content */}
-      <div className="flex-1 min-w-0 flex flex-col lg:h-dvh lg:overflow-hidden">
+      {/* Right Shell: Fixed Horizontal Top Navbar + Independent Scrolling Workspace */}
+      <div className="flex-1 min-w-0 min-h-0 flex flex-col lg:h-dvh lg:overflow-hidden">
         <HeaderBar
           status={status}
           onOpenSetupGuide={() => setSetupOpen(true)}
@@ -467,104 +483,118 @@ export function DashboardClient({
 
         <main
           ref={mainScrollRef}
-          className="flex-1 lg:overflow-y-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8"
+          className={
+            studioMode === "accounts" || studioMode === "apis"
+              ? "flex-1 min-h-0 lg:overflow-y-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8 panel-scroll"
+              : "flex-1 min-h-0 lg:overflow-y-auto xl:overflow-hidden px-4 sm:px-6 lg:px-8 pt-6 pb-8 xl:py-0 xl:flex xl:flex-col panel-scroll"
+          }
         >
-          <div className="mx-auto w-full max-w-[1440px] space-y-8">
-            {studioMode === "accounts" ? (
+          {studioMode === "accounts" ? (
+            <div className="mx-auto w-full max-w-[1440px] space-y-8">
               <AccountsPanel
                 blueskyAccount={blueskyAccount}
                 onAccountChanged={handleBlueskyAccountChanged}
               />
-            ) : studioMode === "apis" ? (
+            </div>
+          ) : studioMode === "apis" ? (
+            <div className="mx-auto w-full max-w-[1440px] space-y-8">
               <ApiKeysPanel
                 apiConfig={apiConfig}
                 onConfigChanged={handleApiConfigChanged}
               />
-            ) : (
-              <>
-                <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 xl:gap-8 items-start">
-                  {/* 7-Stage Pipeline Progress (Top so errors & status are always visible) + Input Form */}
-                  <div className="xl:col-span-5 space-y-6">
-                    <GenerationProgress
-                      activeStage={activeStage}
-                      completedStages={completedStages}
-                      statusMessage={progressMessage}
-                      warningMessage={generationWarning}
-                      errorMessage={generationError}
+            </div>
+          ) : (
+            <div className="mx-auto w-full max-w-[1440px] xl:flex-1 xl:min-h-0 xl:overflow-hidden">
+              <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 xl:gap-8 xl:h-full xl:min-h-0 items-start xl:items-stretch">
+                {/* Left Independently Scrollable Panel: Discovery, Generation Form & Pipeline Progress */}
+                <div
+                  ref={leftPanelScrollRef}
+                  className="xl:col-span-5 min-w-0 min-h-0 xl:h-full xl:overflow-y-auto xl:pt-6 xl:pb-10 xl:pr-2 space-y-6 panel-scroll"
+                >
+                  <GenerationProgress
+                    activeStage={activeStage}
+                    completedStages={completedStages}
+                    statusMessage={progressMessage}
+                    warningMessage={generationWarning}
+                    errorMessage={generationError}
+                    isGenerating={isGenerating}
+                    onRetry={
+                      lastGenerateRequest
+                        ? () => runGenerationStream(lastGenerateRequest)
+                        : undefined
+                    }
+                  />
+
+                  {studioMode === "ai-tools" ? (
+                    <ArticleGeneratorForm
                       isGenerating={isGenerating}
-                      onRetry={
-                        lastGenerateRequest
-                          ? () => runGenerationStream(lastGenerateRequest)
-                          : undefined
-                      }
-                    />
-
-                    {studioMode === "ai-tools" ? (
-                      <ArticleGeneratorForm
-                        isGenerating={isGenerating}
-                        duplicates={duplicates}
-                        onGenerate={handleGenerateTool}
-                        onSelectExisting={(id) => {
-                          setSelectedArticleId(id);
-                          setDuplicates([]);
-                        }}
-                        onDismissDuplicates={() => setDuplicates([])}
-                      />
-                    ) : (
-                      <AINewsGeneratorPanel
-                        isGenerating={isGenerating}
-                        duplicates={duplicates}
-                        coveredHeadlines={coveredHeadlines}
-                        onGenerateNews={handleGenerateNews}
-                        onSelectExisting={(id) => {
-                          setSelectedArticleId(id);
-                          setDuplicates([]);
-                        }}
-                        onDismissDuplicates={() => setDuplicates([])}
-                      />
-                    )}
-                  </div>
-
-                  {/* Full Preview, Edit, Blogger Approval & Bluesky Promotion */}
-                  <div className="xl:col-span-7">
-                    <ArticlePreviewPanel
-                      article={selectedArticle}
-                      bloggerConnected={status.bloggerConnected}
-                      bloggerBlogName={status.bloggerBlogName}
-                      blueskyConnected={Boolean(blueskyAccount)}
-                      blueskyHandle={blueskyAccount?.handle}
-                      onOpenAccounts={() => {
-                        setStudioMode("accounts");
-                        scrollToWorkspaceTop();
+                      duplicates={duplicates}
+                      onGenerate={handleGenerateTool}
+                      onSelectExisting={(id) => {
+                        setSelectedArticleId(id);
+                        setDuplicates([]);
+                        scrollRightPanelToTop();
                       }}
-                      onUpdateArticle={handleUpdateArticle}
-                      onRegenerateArticle={handleRegenerateArticle}
-                      onRegenerateImage={handleRegenerateImage}
-                      onUploadImage={handleUploadImage}
-                      onPublishToBlogger={handlePublishToBlogger}
-                      onGenerateBlueskyDraft={handleGenerateBlueskyDraft}
-                      onPostToBluesky={handlePostToBluesky}
+                      onDismissDuplicates={() => setDuplicates([])}
                     />
-                  </div>
+                  ) : (
+                    <AINewsGeneratorPanel
+                      isGenerating={isGenerating}
+                      duplicates={duplicates}
+                      coveredHeadlines={coveredHeadlines}
+                      onGenerateNews={handleGenerateNews}
+                      onSelectExisting={(id) => {
+                        setSelectedArticleId(id);
+                        setDuplicates([]);
+                        scrollRightPanelToTop();
+                      }}
+                      onDismissDuplicates={() => setDuplicates([])}
+                    />
+                  )}
                 </div>
 
-                {/* Article History */}
-                <div id="article-history-section">
-                  <ArticleHistory
-                    articles={articles}
-                    selectedId={selectedArticleId}
-                    categoryFilter={historyCategoryFilter}
-                    onCategoryFilterChange={setHistoryCategoryFilter}
-                    onSelect={(item) => {
-                      setSelectedArticleId(item.id);
+                {/* Right Independently Scrollable Panel: Full Article Preview, SEO, Publishing & History */}
+                <div
+                  ref={rightPanelScrollRef}
+                  className="xl:col-span-7 min-w-0 min-h-0 xl:h-full xl:overflow-y-auto xl:pt-6 xl:pb-10 xl:pr-2 space-y-8 panel-scroll"
+                >
+                  <ArticlePreviewPanel
+                    article={selectedArticle}
+                    bloggerConnected={status.bloggerConnected}
+                    bloggerBlogName={status.bloggerBlogName}
+                    blueskyConnected={Boolean(blueskyAccount)}
+                    blueskyHandle={blueskyAccount?.handle}
+                    onOpenAccounts={() => {
+                      setStudioMode("accounts");
                       scrollToWorkspaceTop();
                     }}
-                    onDelete={handleDeleteArticle}
+                    onUpdateArticle={handleUpdateArticle}
+                    onRegenerateArticle={handleRegenerateArticle}
+                    onRegenerateImage={handleRegenerateImage}
+                    onUploadImage={handleUploadImage}
+                    onPublishToBlogger={handlePublishToBlogger}
+                    onGenerateBlueskyDraft={handleGenerateBlueskyDraft}
+                    onPostToBluesky={handlePostToBluesky}
                   />
+
+                  {/* Article History */}
+                  <div id="article-history-section">
+                    <ArticleHistory
+                      articles={articles}
+                      selectedId={selectedArticleId}
+                      categoryFilter={historyCategoryFilter}
+                      onCategoryFilterChange={setHistoryCategoryFilter}
+                      onSelect={(item) => {
+                        setSelectedArticleId(item.id);
+                        scrollRightPanelToTop();
+                      }}
+                      onDelete={handleDeleteArticle}
+                    />
+                  </div>
                 </div>
-              </>
-            )}
-          </div>
+              </div>
+            </div>
+          )}
         </main>
       </div>
 

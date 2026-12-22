@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import {
   BookOpen,
   ChevronsLeft,
@@ -26,12 +26,110 @@ interface SideNavBarProps {
   newsCount: number;
   blueskyConnected: boolean;
   totalApiCount: number;
-  onJumpToTop: () => void;
+  onJumpToTop?: () => void;
   onJumpToHistory: (categoryFilter?: "all" | ArticleContentType) => void;
   onOpenSetupGuide: () => void;
   bloggerBlogUrl?: string;
   authConfigured: boolean;
   onLogout: () => void;
+}
+
+interface SidebarNavButtonProps {
+  icon: ReactNode;
+  label: string;
+  collapsed: boolean;
+  active?: boolean;
+  badge?: string | number;
+  badgeTone?: "neutral" | "connected";
+  danger?: boolean;
+  href?: string;
+  title?: string;
+  onClick?: () => void;
+}
+
+function SidebarNavButton({
+  icon,
+  label,
+  collapsed,
+  active = false,
+  badge,
+  badgeTone = "neutral",
+  danger = false,
+  href,
+  title,
+  onClick,
+}: SidebarNavButtonProps) {
+  const baseLayout = collapsed
+    ? "mx-auto h-10 w-10 justify-center px-0"
+    : "w-full px-3 py-2.5 gap-3 justify-start";
+
+  const shapeClass = collapsed && active ? "rounded-full" : "rounded-xl";
+
+  const stateClass = active
+    ? "bg-blue-600 text-white font-semibold shadow-sm shadow-blue-600/25"
+    : danger
+      ? "text-slate-600 dark:text-slate-400 font-medium hover:bg-red-50 dark:hover:bg-red-950/40 hover:text-red-600 dark:hover:text-red-400"
+      : "text-slate-600 dark:text-slate-400 font-medium hover:bg-slate-100/80 dark:hover:bg-white/[0.06] hover:text-slate-900 dark:hover:text-slate-100";
+
+  const badgeClass = active
+    ? "bg-white/20 text-white"
+    : badgeTone === "connected"
+      ? "bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/80"
+      : "bg-slate-100 dark:bg-slate-800/90 text-slate-500 dark:text-slate-400";
+
+  const innerContent = (
+    <>
+      <span
+        className={`flex items-center justify-center shrink-0 transition-transform duration-150 ${
+          active ? "text-white" : "group-hover:scale-105"
+        }`}
+      >
+        {icon}
+      </span>
+      {!collapsed && (
+        <span className="flex-1 flex items-center justify-between gap-2 min-w-0">
+          <span className="text-[13px] tracking-[-0.01em] truncate">
+            {label}
+          </span>
+          {badge !== undefined && (
+            <span
+              className={`inline-flex items-center justify-center min-w-[22px] h-5 rounded-full px-1.5 text-[11px] font-semibold transition-colors ${badgeClass}`}
+            >
+              {badge}
+            </span>
+          )}
+        </span>
+      )}
+    </>
+  );
+
+  const sharedClass = `group flex items-center transition-all duration-150 cursor-pointer ${shapeClass} ${baseLayout} ${stateClass}`;
+
+  if (href) {
+    return (
+      <a
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+        title={title ?? (collapsed ? label : undefined)}
+        className={sharedClass}
+      >
+        {innerContent}
+      </a>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      aria-current={active ? "page" : undefined}
+      onClick={onClick}
+      title={title ?? (collapsed ? label : undefined)}
+      className={sharedClass}
+    >
+      {innerContent}
+    </button>
+  );
 }
 
 export function SideNavBar({
@@ -42,7 +140,6 @@ export function SideNavBar({
   newsCount,
   blueskyConnected,
   totalApiCount,
-  onJumpToTop,
   onJumpToHistory,
   onOpenSetupGuide,
   bloggerBlogUrl,
@@ -55,16 +152,16 @@ export function SideNavBar({
     <aside
       aria-label="Workspace navigation"
       className={`w-full shrink-0 lg:h-full transition-[width] duration-200 ease-out ${
-        collapsed ? "lg:w-[76px]" : "lg:w-[272px]"
+        collapsed ? "lg:w-[76px]" : "lg:w-[268px]"
       }`}
     >
-      {/* Mobile Branding + Quick Switcher (< lg) */}
-      <div className="lg:hidden border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#05070c] px-4 py-3 space-y-3 transition-colors">
+      {/* Mobile Branding + Standalone Quick Switcher (< lg) */}
+      <div className="lg:hidden border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#080b12] px-4 py-3 space-y-3 transition-colors">
         <div className="flex items-center gap-3">
           <div className="h-9 w-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-sm shrink-0">
             <Sparkles className="h-4 w-4" aria-hidden="true" />
           </div>
-            <div className="min-w-0">
+          <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <h1 className="text-base font-bold tracking-tight text-slate-900 dark:text-slate-100">
                 Quant Post
@@ -74,7 +171,10 @@ export function SideNavBar({
               </span>
             </div>
             <p className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1 mt-0.5">
-              <ShieldCheck className="h-3 w-3 text-blue-600 dark:text-blue-400 shrink-0" aria-hidden="true" />
+              <ShieldCheck
+                className="h-3 w-3 text-blue-600 dark:text-blue-400 shrink-0"
+                aria-hidden="true"
+              />
               <span className="truncate">
                 Independent from AlphaPost.io &bull; AI Tools &amp; AI news
               </span>
@@ -82,31 +182,31 @@ export function SideNavBar({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
           <button
             type="button"
             aria-current={activeMode === "ai-tools" ? "page" : undefined}
             onClick={() => onSelectMode("ai-tools")}
-            className={`flex-1 inline-flex items-center justify-center gap-2 min-h-[40px] rounded-xl px-3 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+            className={`flex-1 inline-flex items-center justify-center gap-1.5 min-h-[40px] rounded-xl px-3 py-2 text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
               activeMode === "ai-tools"
-                ? "bg-blue-600 text-white shadow-xs"
-                : "border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900"
+                ? "bg-blue-600 text-white shadow-sm shadow-blue-600/25"
+                : "border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.06]"
             }`}
           >
-            <Wrench className="h-4 w-4" aria-hidden="true" />
+            <Wrench className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>AI Tools ({toolsCount})</span>
           </button>
           <button
             type="button"
             aria-current={activeMode === "ai-news" ? "page" : undefined}
             onClick={() => onSelectMode("ai-news")}
-            className={`flex-1 inline-flex items-center justify-center gap-2 min-h-[40px] rounded-xl px-3 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+            className={`flex-1 inline-flex items-center justify-center gap-1.5 min-h-[40px] rounded-xl px-3 py-2 text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
               activeMode === "ai-news"
-                ? "bg-blue-600 text-white shadow-xs"
-                : "border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900"
+                ? "bg-blue-600 text-white shadow-sm shadow-blue-600/25"
+                : "border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.06]"
             }`}
           >
-            <Newspaper className="h-4 w-4" aria-hidden="true" />
+            <Newspaper className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>AI News ({newsCount})</span>
           </button>
           <button
@@ -114,13 +214,13 @@ export function SideNavBar({
             aria-current={activeMode === "accounts" ? "page" : undefined}
             onClick={() => onSelectMode("accounts")}
             title="Social Accounts"
-            className={`inline-flex items-center justify-center gap-1.5 min-h-[40px] rounded-xl px-3 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+            className={`inline-flex items-center justify-center gap-1.5 min-h-[40px] rounded-xl px-3 py-2 text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
               activeMode === "accounts"
-                ? "bg-blue-600 text-white shadow-xs"
-                : "border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900"
+                ? "bg-blue-600 text-white shadow-sm shadow-blue-600/25"
+                : "border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.06]"
             }`}
           >
-            <Link2 className="h-4 w-4" aria-hidden="true" />
+            <Link2 className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span className="hidden sm:inline">Accounts</span>
           </button>
           <button
@@ -128,20 +228,20 @@ export function SideNavBar({
             aria-current={activeMode === "apis" ? "page" : undefined}
             onClick={() => onSelectMode("apis")}
             title="API Keys"
-            className={`inline-flex items-center justify-center gap-1.5 min-h-[40px] rounded-xl px-3 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+            className={`inline-flex items-center justify-center gap-1.5 min-h-[40px] rounded-xl px-3 py-2 text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
               activeMode === "apis"
-                ? "bg-blue-600 text-white shadow-xs"
-                : "border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900"
+                ? "bg-blue-600 text-white shadow-sm shadow-blue-600/25"
+                : "border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.06]"
             }`}
           >
-            <KeyRound className="h-4 w-4" aria-hidden="true" />
+            <KeyRound className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span className="hidden sm:inline">API</span>
           </button>
           <button
             type="button"
             onClick={() => onJumpToHistory("all")}
             title="Jump to Article History"
-            className="inline-flex items-center justify-center min-h-[40px] min-w-[40px] rounded-xl border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900 cursor-pointer"
+            className="inline-flex items-center justify-center min-h-[40px] min-w-[40px] rounded-xl border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.06] cursor-pointer shrink-0"
           >
             <History className="h-4 w-4" aria-hidden="true" />
             <span className="sr-only">History</span>
@@ -149,21 +249,21 @@ export function SideNavBar({
         </div>
       </div>
 
-      {/* Desktop Full-Height Fixed & Independently Scrollable Sidebar (lg+) */}
-      <div className="hidden lg:flex flex-col h-full overflow-y-auto border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-[#05070c] transition-colors">
-        {/* Top Branding Section + Collapse Toggle */}
+      {/* Desktop Full-Height Fixed Minimalist Sidebar (lg+) */}
+      <div className="hidden lg:flex flex-col h-full overflow-y-auto panel-scroll border-r border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-[#080b12] transition-colors">
+        {/* Top Branding Section + Rail Toggle */}
         <div
-          className={`border-b border-slate-100 dark:border-slate-800/80 ${
+          className={`border-b border-slate-100 dark:border-slate-800/70 ${
             collapsed ? "p-3 flex flex-col items-center gap-2.5" : "p-4 space-y-2.5"
           }`}
         >
           <div
-            className={`flex items-start w-full ${
-              collapsed ? "flex-col items-center gap-2" : "justify-between gap-2"
+            className={`flex items-center w-full ${
+              collapsed ? "flex-col gap-2.5" : "justify-between gap-2"
             }`}
           >
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="h-9 w-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-sm shrink-0">
+              <div className="h-9 w-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-sm shadow-blue-600/20 shrink-0">
                 <Sparkles className="h-4 w-4" aria-hidden="true" />
               </div>
               {!collapsed && (
@@ -171,7 +271,7 @@ export function SideNavBar({
                   <h1 className="text-[15px] font-bold tracking-tight text-slate-900 dark:text-white leading-tight truncate">
                     Quant Post
                   </h1>
-                  <span className="mt-1 inline-flex items-center rounded-full bg-blue-50 dark:bg-blue-950/60 px-2 py-0.5 text-[10px] font-semibold text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
+                  <span className="mt-1 inline-flex items-center rounded-full bg-blue-50 dark:bg-blue-950/60 px-2 py-0.5 text-[10px] font-semibold text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800/80">
                     Tools &amp; News Studio
                   </span>
                 </div>
@@ -184,7 +284,7 @@ export function SideNavBar({
               aria-expanded={!collapsed}
               aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
               title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-              className="h-7 w-7 rounded-lg flex items-center justify-center text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer shrink-0"
+              className="h-8 w-8 rounded-lg border border-transparent flex items-center justify-center text-slate-500 dark:text-slate-400 hover:border-slate-200 dark:hover:border-slate-800 hover:bg-slate-100 dark:hover:bg-white/[0.06] hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer shrink-0"
             >
               {collapsed ? (
                 <ChevronsRight className="h-4 w-4" aria-hidden="true" />
@@ -214,312 +314,119 @@ export function SideNavBar({
           )}
         </div>
 
-        {/* MAIN MENU Section */}
-        <div className="px-3 pt-4 pb-3">
+        {/* MAIN MENU Section — Standalone Buttons Only */}
+        <div className="px-3 pt-5 pb-4">
           {!collapsed && (
-            <p className="px-2.5 pb-2 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+            <p className="px-3 pb-2 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
               Main Menu
             </p>
           )}
 
-          <nav className="space-y-1.5">
-            {/* AI Tools */}
-            <div>
-              <button
-                type="button"
-                aria-current={activeMode === "ai-tools" ? "page" : undefined}
-                onClick={() => onSelectMode("ai-tools")}
-                title={collapsed ? `AI Tools (${toolsCount})` : undefined}
-                className={`group flex items-center w-full rounded-xl py-2 text-left transition-colors cursor-pointer ${
-                  collapsed ? "justify-center px-0" : "px-2.5 gap-3"
-                } ${
-                  activeMode === "ai-tools"
-                    ? "bg-blue-50/70 dark:bg-blue-950/35 text-slate-900 dark:text-white font-semibold"
-                    : "text-slate-600 dark:text-slate-400 hover:bg-slate-100/70 dark:hover:bg-slate-900 hover:text-slate-900 dark:hover:text-slate-100"
-                }`}
-              >
-                <span
-                  className={`h-7 w-7 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
-                    activeMode === "ai-tools"
-                      ? "bg-blue-600 text-white shadow-xs"
-                      : "text-slate-500 dark:text-slate-400 group-hover:text-slate-900 dark:group-hover:text-slate-100"
-                  }`}
-                >
-                  <Wrench className="h-4 w-4" aria-hidden="true" />
-                </span>
-                {!collapsed && (
-                  <span className="flex-1 flex items-center justify-between gap-2 min-w-0">
-                    <span className="text-[13px] truncate">AI Tools</span>
-                    <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500">
-                      {toolsCount}
-                    </span>
-                  </span>
-                )}
-              </button>
+          <nav className="space-y-1.5" aria-label="Main Menu">
+            <SidebarNavButton
+              icon={<Wrench className="h-4 w-4" aria-hidden="true" />}
+              label="AI Tools"
+              collapsed={collapsed}
+              active={activeMode === "ai-tools"}
+              badge={toolsCount}
+              title={`AI Tools (${toolsCount})`}
+              onClick={() => onSelectMode("ai-tools")}
+            />
 
-              {!collapsed && activeMode === "ai-tools" && (
-                <div className="ml-[22px] mt-1 space-y-0.5 border-l border-slate-200 dark:border-slate-700 pl-3">
-                  <button
-                    type="button"
-                    onClick={onJumpToTop}
-                    className="relative flex items-center w-full py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 transition-colors cursor-pointer before:content-[''] before:absolute before:-left-3 before:top-1/2 before:w-2.5 before:border-t before:border-slate-200 dark:before:border-slate-700"
-                  >
-                    New Tool Article
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onJumpToHistory("ai-tools")}
-                    className="relative flex items-center w-full py-1.5 text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 transition-colors cursor-pointer before:content-[''] before:absolute before:-left-3 before:top-1/2 before:w-2.5 before:border-t before:border-slate-200 dark:before:border-slate-700"
-                  >
-                    Tools History
-                  </button>
-                </div>
-              )}
-            </div>
+            <SidebarNavButton
+              icon={<Newspaper className="h-4 w-4" aria-hidden="true" />}
+              label="AI News"
+              collapsed={collapsed}
+              active={activeMode === "ai-news"}
+              badge={newsCount}
+              title={`AI News (${newsCount})`}
+              onClick={() => onSelectMode("ai-news")}
+            />
 
-            {/* AI News */}
-            <div>
-              <button
-                type="button"
-                aria-current={activeMode === "ai-news" ? "page" : undefined}
-                onClick={() => onSelectMode("ai-news")}
-                title={collapsed ? `AI News (${newsCount})` : undefined}
-                className={`group flex items-center w-full rounded-xl py-2 text-left transition-colors cursor-pointer ${
-                  collapsed ? "justify-center px-0" : "px-2.5 gap-3"
-                } ${
-                  activeMode === "ai-news"
-                    ? "bg-blue-50/70 dark:bg-blue-950/35 text-slate-900 dark:text-white font-semibold"
-                    : "text-slate-600 dark:text-slate-400 hover:bg-slate-100/70 dark:hover:bg-slate-900 hover:text-slate-900 dark:hover:text-slate-100"
-                }`}
-              >
-                <span
-                  className={`h-7 w-7 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
-                    activeMode === "ai-news"
-                      ? "bg-blue-600 text-white shadow-xs"
-                      : "text-slate-500 dark:text-slate-400 group-hover:text-slate-900 dark:group-hover:text-slate-100"
-                  }`}
-                >
-                  <Newspaper className="h-4 w-4" aria-hidden="true" />
-                </span>
-                {!collapsed && (
-                  <span className="flex-1 flex items-center justify-between gap-2 min-w-0">
-                    <span className="text-[13px] truncate">AI News</span>
-                    <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500">
-                      {newsCount}
-                    </span>
-                  </span>
-                )}
-              </button>
-
-              {!collapsed && activeMode === "ai-news" && (
-                <div className="ml-[22px] mt-1 space-y-0.5 border-l border-slate-200 dark:border-slate-700 pl-3">
-                  <button
-                    type="button"
-                    onClick={onJumpToTop}
-                    className="relative flex items-center w-full py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 transition-colors cursor-pointer before:content-[''] before:absolute before:-left-3 before:top-1/2 before:w-2.5 before:border-t before:border-slate-200 dark:before:border-slate-700"
-                  >
-                    Today&apos;s News
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onJumpToHistory("ai-news")}
-                    className="relative flex items-center w-full py-1.5 text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 transition-colors cursor-pointer before:content-[''] before:absolute before:-left-3 before:top-1/2 before:w-2.5 before:border-t before:border-slate-200 dark:before:border-slate-700"
-                  >
-                    News History
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {/* Accounts */}
-            <button
-              type="button"
-              aria-current={activeMode === "accounts" ? "page" : undefined}
+            <SidebarNavButton
+              icon={<Link2 className="h-4 w-4" aria-hidden="true" />}
+              label="Accounts"
+              collapsed={collapsed}
+              active={activeMode === "accounts"}
+              badge={blueskyConnected ? "1" : "0"}
+              badgeTone={blueskyConnected ? "connected" : "neutral"}
+              title={`Accounts (${blueskyConnected ? "1 connected" : "Not connected"})`}
               onClick={() => onSelectMode("accounts")}
-              title={
-                collapsed
-                  ? `Accounts (${blueskyConnected ? "1 connected" : "Not connected"})`
-                  : undefined
-              }
-              className={`group flex items-center w-full rounded-xl py-2 text-left transition-colors cursor-pointer ${
-                collapsed ? "justify-center px-0" : "px-2.5 gap-3"
-              } ${
-                activeMode === "accounts"
-                  ? "bg-blue-50/70 dark:bg-blue-950/35 text-slate-900 dark:text-white font-semibold"
-                  : "text-slate-600 dark:text-slate-400 hover:bg-slate-100/70 dark:hover:bg-slate-900 hover:text-slate-900 dark:hover:text-slate-100"
-              }`}
-            >
-              <span
-                className={`h-7 w-7 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
-                  activeMode === "accounts"
-                    ? "bg-blue-600 text-white shadow-xs"
-                    : "text-slate-500 dark:text-slate-400 group-hover:text-slate-900 dark:group-hover:text-slate-100"
-                }`}
-              >
-                <Link2 className="h-4 w-4" aria-hidden="true" />
-              </span>
-              {!collapsed && (
-                <span className="flex-1 flex items-center justify-between gap-2 min-w-0">
-                  <span className="text-[13px] truncate">Accounts</span>
-                  <span
-                    className={`inline-flex items-center justify-center min-w-[20px] h-5 rounded-full px-1.5 text-[10px] font-semibold ${
-                      blueskyConnected
-                        ? "bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800"
-                        : "bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400"
-                    }`}
-                  >
-                    {blueskyConnected ? "1" : "0"}
-                  </span>
-                </span>
-              )}
-            </button>
+            />
 
-            {/* API */}
-            <button
-              type="button"
-              aria-current={activeMode === "apis" ? "page" : undefined}
+            <SidebarNavButton
+              icon={<KeyRound className="h-4 w-4" aria-hidden="true" />}
+              label="API"
+              collapsed={collapsed}
+              active={activeMode === "apis"}
+              badge={totalApiCount}
+              badgeTone={totalApiCount > 0 ? "connected" : "neutral"}
+              title={`API (${totalApiCount} active keys)`}
               onClick={() => onSelectMode("apis")}
-              title={
-                collapsed
-                  ? `API (${totalApiCount} active keys)`
-                  : undefined
-              }
-              className={`group flex items-center w-full rounded-xl py-2 text-left transition-colors cursor-pointer ${
-                collapsed ? "justify-center px-0" : "px-2.5 gap-3"
-              } ${
-                activeMode === "apis"
-                  ? "bg-blue-50/70 dark:bg-blue-950/35 text-slate-900 dark:text-white font-semibold"
-                  : "text-slate-600 dark:text-slate-400 hover:bg-slate-100/70 dark:hover:bg-slate-900 hover:text-slate-900 dark:hover:text-slate-100"
-              }`}
-            >
-              <span
-                className={`h-7 w-7 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
-                  activeMode === "apis"
-                    ? "bg-blue-600 text-white shadow-xs"
-                    : "text-slate-500 dark:text-slate-400 group-hover:text-slate-900 dark:group-hover:text-slate-100"
-                }`}
-              >
-                <KeyRound className="h-4 w-4" aria-hidden="true" />
-              </span>
-              {!collapsed && (
-                <span className="flex-1 flex items-center justify-between gap-2 min-w-0">
-                  <span className="text-[13px] truncate">API</span>
-                  <span
-                    className={`inline-flex items-center justify-center min-w-[20px] h-5 rounded-full px-1.5 text-[10px] font-semibold ${
-                      totalApiCount > 0
-                        ? "bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800"
-                        : "bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400"
-                    }`}
-                  >
-                    {totalApiCount}
-                  </span>
-                </span>
-              )}
-            </button>
+            />
 
-            {/* History */}
-            <button
-              type="button"
+            <SidebarNavButton
+              icon={<History className="h-4 w-4" aria-hidden="true" />}
+              label="History"
+              collapsed={collapsed}
+              badge={totalArticles}
+              title={`History (${totalArticles})`}
               onClick={() => onJumpToHistory("all")}
-              title={collapsed ? `History (${totalArticles})` : undefined}
-              className={`group flex items-center w-full rounded-xl py-2 text-left text-slate-600 dark:text-slate-400 hover:bg-slate-100/70 dark:hover:bg-slate-900 hover:text-slate-900 dark:hover:text-slate-100 transition-colors cursor-pointer ${
-                collapsed ? "justify-center px-0" : "px-2.5 gap-3"
-              }`}
-            >
-              <span className="h-7 w-7 rounded-lg flex items-center justify-center shrink-0 text-slate-500 dark:text-slate-400 group-hover:text-slate-900 dark:group-hover:text-slate-100">
-                <History className="h-4 w-4" aria-hidden="true" />
-              </span>
-              {!collapsed && (
-                <span className="flex-1 flex items-center justify-between gap-2 min-w-0">
-                  <span className="text-[13px] truncate">History</span>
-                  <span className="inline-flex items-center justify-center min-w-[20px] h-5 rounded-full bg-slate-100 dark:bg-slate-800 px-1.5 text-[10px] font-semibold text-slate-600 dark:text-slate-300">
-                    {totalArticles}
-                  </span>
-                </span>
-              )}
-            </button>
+            />
           </nav>
         </div>
 
-        {/* Divider */}
-        <div className="mx-3 border-t border-slate-100 dark:border-slate-800" />
+        {/* Hairline Divider */}
+        <div
+          className={
+            collapsed
+              ? "mx-auto my-1 h-8 w-px bg-slate-200 dark:bg-slate-800"
+              : "mx-4 border-t border-slate-100 dark:border-slate-800/80"
+          }
+        />
 
         {/* SETTINGS Section */}
-        <div className="px-3 pt-3 pb-6 mt-auto">
+        <div className="px-3 pt-4 pb-6 mt-auto">
           {!collapsed && (
-            <p className="px-2.5 pb-2 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+            <p className="px-3 pb-2 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
               Settings
             </p>
           )}
 
           <div className="space-y-1">
-            <button
-              type="button"
+            <SidebarNavButton
+              icon={<Settings className="h-4 w-4" aria-hidden="true" />}
+              label="Setup Guide"
+              collapsed={collapsed}
               onClick={onOpenSetupGuide}
-              title={collapsed ? "Setup Guide" : undefined}
-              className={`group flex items-center w-full rounded-xl py-2 text-left text-slate-600 dark:text-slate-400 hover:bg-slate-100/70 dark:hover:bg-slate-900 hover:text-slate-900 dark:hover:text-slate-100 transition-colors cursor-pointer ${
-                collapsed ? "justify-center px-0" : "px-2.5 gap-3"
-              }`}
-            >
-              <span className="h-7 w-7 rounded-lg flex items-center justify-center shrink-0">
-                <Settings className="h-4 w-4" aria-hidden="true" />
-              </span>
-              {!collapsed && (
-                <span className="text-[13px] truncate">Setup Guide</span>
-              )}
-            </button>
+            />
 
             {bloggerBlogUrl ? (
-              <a
+              <SidebarNavButton
+                icon={<ExternalLink className="h-4 w-4" aria-hidden="true" />}
+                label="View Blog"
+                collapsed={collapsed}
                 href={bloggerBlogUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                title={collapsed ? "View Quant Post Blog" : undefined}
-                className={`group flex items-center w-full rounded-xl py-2 text-left text-slate-600 dark:text-slate-400 hover:bg-slate-100/70 dark:hover:bg-slate-900 hover:text-slate-900 dark:hover:text-slate-100 transition-colors ${
-                  collapsed ? "justify-center px-0" : "px-2.5 gap-3"
-                }`}
-              >
-                <span className="h-7 w-7 rounded-lg flex items-center justify-center shrink-0">
-                  <ExternalLink className="h-4 w-4" aria-hidden="true" />
-                </span>
-                {!collapsed && (
-                  <span className="text-[13px] truncate">View Blog</span>
-                )}
-              </a>
+                title="View Quant Post Blog"
+              />
             ) : (
-              <button
-                type="button"
+              <SidebarNavButton
+                icon={<BookOpen className="h-4 w-4" aria-hidden="true" />}
+                label="API Docs"
+                collapsed={collapsed}
+                title="API & OAuth Docs"
                 onClick={onOpenSetupGuide}
-                title={collapsed ? "API & OAuth Docs" : undefined}
-                className={`group flex items-center w-full rounded-xl py-2 text-left text-slate-600 dark:text-slate-400 hover:bg-slate-100/70 dark:hover:bg-slate-900 hover:text-slate-900 dark:hover:text-slate-100 transition-colors cursor-pointer ${
-                  collapsed ? "justify-center px-0" : "px-2.5 gap-3"
-                }`}
-              >
-                <span className="h-7 w-7 rounded-lg flex items-center justify-center shrink-0">
-                  <BookOpen className="h-4 w-4" aria-hidden="true" />
-                </span>
-                {!collapsed && (
-                  <span className="text-[13px] truncate">API Docs</span>
-                )}
-              </button>
+              />
             )}
 
             {authConfigured && (
-              <button
-                type="button"
+              <SidebarNavButton
+                icon={<LogOut className="h-4 w-4" aria-hidden="true" />}
+                label="Sign Out"
+                collapsed={collapsed}
+                danger
                 onClick={onLogout}
-                title={collapsed ? "Sign Out" : undefined}
-                className={`group flex items-center w-full rounded-xl py-2 text-left text-slate-600 dark:text-slate-400 hover:bg-red-50 dark:hover:bg-red-950/40 hover:text-red-600 dark:hover:text-red-400 transition-colors cursor-pointer ${
-                  collapsed ? "justify-center px-0" : "px-2.5 gap-3"
-                }`}
-              >
-                <span className="h-7 w-7 rounded-lg flex items-center justify-center shrink-0">
-                  <LogOut className="h-4 w-4" aria-hidden="true" />
-                </span>
-                {!collapsed && (
-                  <span className="text-[13px] truncate">Sign Out</span>
-                )}
-              </button>
+              />
             )}
           </div>
         </div>
