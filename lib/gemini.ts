@@ -18,6 +18,11 @@ type GeminiCapability = "search" | "text" | "image";
 const keyCooldownUntil = new Map<string, number>();
 // Remember last model that succeeded per capability to skip 404/slow fallbacks
 const lastWorkingModel = new Map<GeminiCapability, string>();
+// Cache discovered generateContent flash models from ListModels per key
+const discoveredFlashModelsCache = new Map<
+  string,
+  { models: string[]; fetchedAt: number }
+>();
 let lastKnownGeminiKeyCount = 0;
 
 /**
@@ -353,6 +358,65 @@ export function formatGeminiError(err: unknown, context: string): Error {
  * - On 503/404 (model overload/unavailable), falls back to the next model on the active key.
  * - If all keys hit 429 on the primary model, retries remaining fallback models across keys before failing.
  */
+/**
+ * Dynamically discovers active generateContent-capable Flash models from v1beta ListModels
+ * when static candidates fail with 404/not-found.
+ */
+async function discoverFlashModelsForKey(key: string): Promise<string[]> {
+  const cached = discoveredFlashModelsCache.get(key);
+  if (cached && Date.now() - cached.fetchedAt < 30 * 60_000) {
+    return cached.models;
+  }
+
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models?pageSize=100&key=${encodeURIComponent(
+        key
+      )}`,
+      { method: "GET", signal: AbortSignal.timeout(4_000) }
+    );
+    if (!res.ok) return [];
+    const data = (await res.json()) as {
+      models?: Array<{
+        name?: string;
+        supportedGenerationMethods?: string[];
+      }>;
+    };
+    const found = (data.models ?? [])
+      .filter(
+        (m) =>
+          m.name &&
+          m.supportedGenerationMethods?.includes("generateContent") &&
+          /gemini/i.test(m.name) &&
+          /flash/i.test(m.name) &&
+          !/image|tts|audio|live|embedding/i.test(m.name)
+      )
+      .map((m) => m.name!.replace(/^models\//, ""))
+      .slice(0, 6);
+
+    discoveredFlashModelsCache.set(key, {
+      models: found,
+      fetchedAt: Date.now(),
+    });
+    return found;
+  } catch {
+    return [];
+  }
+}
+
+function createGeminiClient(key: string, timeoutMs: number): GoogleGenAI {
+  return new GoogleGenAI({
+    apiKey: key,
+    apiVersion: "v1beta",
+    httpOptions: {
+      apiVersion: "v1beta",
+      timeout: timeoutMs,
+      // Disable 5-attempt SDK exponential sleep so key/model failover shifts immediately
+      retryOptions: { attempts: 1 },
+    },
+  });
+}
+
 async function runWithKeyAndModelFallback<T>(
   capability: GeminiCapability,
   models: string[],
@@ -368,10 +432,10 @@ async function runWithKeyAndModelFallback<T>(
     const remainingMs = deadlineMs - Date.now();
     if (remainingMs <= 1_500) break;
 
-    const ai = new GoogleGenAI({
-      apiKey: key,
-      httpOptions: { timeout: Math.min(18_000, Math.max(4_000, remainingMs)) },
-    });
+    const ai = createGeminiClient(
+      key,
+      Math.min(18_000, Math.max(4_000, remainingMs))
+    );
     for (let mIdx = 0; mIdx < models.length; mIdx++) {
       if (Date.now() >= deadlineMs - 1_000) break;
       const model = models[mIdx];
@@ -392,15 +456,15 @@ async function runWithKeyAndModelFallback<T>(
         ) {
           continue; // Try next model on this key
         }
-        if (isTimeoutOrTransientError(err)) {
-          break; // Try next key if single model timed out
+        if (isModelUnavailableError(err) || isTimeoutOrTransientError(err)) {
+          break; // Try next API key instead of aborting on the last model
         }
         throw err;
       }
     }
   }
 
-  // Pass 2: If all keys hit 429 on model[0] (e.g. model-specific RPM), try fallback models across keys
+  // Pass 2: If keys hit 429 on model[0], try fallback models across keys
   if (
     models.length > 1 &&
     isKeyQuotaOrAuthError(lastError) &&
@@ -411,10 +475,10 @@ async function runWithKeyAndModelFallback<T>(
         const remainingMs = deadlineMs - Date.now();
         if (remainingMs <= 1_500) break;
 
-        const ai = new GoogleGenAI({
-          apiKey: key,
-          httpOptions: { timeout: Math.min(14_000, Math.max(4_000, remainingMs)) },
-        });
+        const ai = createGeminiClient(
+          key,
+          Math.min(14_000, Math.max(4_000, remainingMs))
+        );
         try {
           const result = await runner(ai, model);
           lastWorkingModel.set(capability, model);
@@ -429,6 +493,43 @@ async function runWithKeyAndModelFallback<T>(
             continue;
           }
           throw err;
+        }
+      }
+    }
+  }
+
+  // Pass 3: Live ListModels recovery if static model IDs all failed with 404/unsupported
+  if (
+    capability !== "image" &&
+    isModelUnavailableError(lastError) &&
+    Date.now() < deadlineMs - 2_500
+  ) {
+    const candidateSet = new Set(models);
+    for (const key of keys) {
+      const remainingMs = deadlineMs - Date.now();
+      if (remainingMs <= 2_500) break;
+
+      const liveModels = (await discoverFlashModelsForKey(key)).filter(
+        (m) => !candidateSet.has(m)
+      );
+      if (liveModels.length === 0) continue;
+
+      const ai = createGeminiClient(
+        key,
+        Math.min(14_000, Math.max(4_000, remainingMs))
+      );
+      for (const liveModel of liveModels) {
+        if (Date.now() >= deadlineMs - 1_500) break;
+        try {
+          const result = await runner(ai, liveModel);
+          lastWorkingModel.set(capability, liveModel);
+          return result;
+        } catch (err) {
+          lastError = err;
+          if (isKeyQuotaOrAuthError(err)) {
+            markKeyCooldown(capability, key, err);
+            break;
+          }
         }
       }
     }
