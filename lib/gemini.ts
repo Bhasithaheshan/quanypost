@@ -18,6 +18,8 @@ type GeminiCapability = "search" | "text" | "image";
 const keyCooldownUntil = new Map<string, number>();
 // Remember last model that succeeded per capability to skip 404/slow fallbacks
 const lastWorkingModel = new Map<GeminiCapability, string>();
+// Remember models that returned 404/not-found/unsupported so we don't waste budget re-probing them
+const unsupportedModelsUntil = new Map<string, number>();
 // Cache discovered generateContent flash models from ListModels per key
 const discoveredFlashModelsCache = new Map<
   string,
@@ -198,16 +200,20 @@ function markKeyCooldown(
 function getTextModelCandidates(capability: GeminiCapability = "text"): string[] {
   const configured = process.env.GEMINI_TEXT_MODEL?.trim();
   const preferred = lastWorkingModel.get(capability);
+  const now = Date.now();
   const candidates = [
     preferred,
     configured,
     "gemini-2.5-flash",
-    "gemini-3.5-flash",
     "gemini-2.5-flash-lite",
-    "gemini-3.5-flash-lite",
     "gemini-3-flash-preview",
+    "gemini-3.1-flash-lite-preview",
+    "gemini-2.0-flash",
   ].filter((m): m is string => Boolean(m));
-  return [...new Set(candidates)];
+
+  const deduped = [...new Set(candidates)];
+  const active = deduped.filter((m) => (unsupportedModelsUntil.get(m) ?? 0) <= now);
+  return active.length > 0 ? active : deduped;
 }
 
 function getImageModelCandidates(): string[] {
@@ -239,26 +245,35 @@ function isKeyQuotaOrAuthError(err: unknown): boolean {
   );
 }
 
-function isModelUnavailableError(err: unknown): boolean {
+function isPermanentModelNotFoundError(err: unknown): boolean {
   const message = err instanceof Error ? err.message : String(err);
   return (
-    /EMPTY_RESPONSE/i.test(message) ||
-    /INVALID_JSON/i.test(message) ||
     /not found/i.test(message) ||
-    /404/.test(message) ||
-    /503/.test(message) ||
-    /UNAVAILABLE/i.test(message) ||
-    /high demand/i.test(message) ||
+    /\b404\b/.test(message) ||
     /not supported/i.test(message) ||
     /invalid model/i.test(message) ||
     /deprecated/i.test(message)
   );
 }
 
+function isModelUnavailableError(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : String(err);
+  return (
+    isPermanentModelNotFoundError(err) ||
+    /EMPTY_RESPONSE/i.test(message) ||
+    /INVALID_JSON/i.test(message) ||
+    /503/.test(message) ||
+    /UNAVAILABLE/i.test(message) ||
+    /high demand/i.test(message)
+  );
+}
+
 function isTimeoutOrTransientError(err: unknown): boolean {
   const message = err instanceof Error ? err.message : String(err);
   return (
-    /timeout|timed out|abort|ECONNRESET|ETIMEDOUT|fetch failed|network/i.test(message)
+    /\b504\b|DEADLINE_EXCEEDED|deadline\s*expired|timeout|timed out|abort|ECONNRESET|ETIMEDOUT|fetch failed|network/i.test(
+      message
+    )
   );
 }
 
@@ -344,6 +359,11 @@ export function formatGeminiError(err: unknown, context: string): Error {
       `${context}: Gemini models are temporarily overloaded (503)${keyNote}. Please click Retry in a moment.`
     );
   }
+  if (/504|DEADLINE_EXCEEDED|deadline\s*expired|timed out|abort/i.test(raw)) {
+    return new Error(
+      `${context}: Gemini took too long to respond (Deadline Exceeded)${keyNote}. Please click Retry Generation.`
+    );
+  }
   if (/401|403|API_KEY_INVALID|PERMISSION_DENIED/i.test(raw)) {
     return new Error(
       `${context}: Gemini API key authentication failed${keyNote}. Verify your GEMINI_API_KEY / GEMINI_API_KEYS values.`
@@ -404,13 +424,15 @@ async function discoverFlashModelsForKey(key: string): Promise<string[]> {
   }
 }
 
-function createGeminiClient(key: string, timeoutMs: number): GoogleGenAI {
+function createGeminiClient(key: string): GoogleGenAI {
   return new GoogleGenAI({
     apiKey: key,
     apiVersion: "v1beta",
     httpOptions: {
       apiVersion: "v1beta",
-      timeout: timeoutMs,
+      // Keep server timeout generous so Google doesn't abort early with 504 DEADLINE_EXCEEDED;
+      // local cancellation is handled cleanly per-call via AbortSignal.
+      timeout: 45_000,
       // Disable 5-attempt SDK exponential sleep so key/model failover shifts immediately
       retryOptions: { attempts: 1 },
     },
@@ -420,8 +442,9 @@ function createGeminiClient(key: string, timeoutMs: number): GoogleGenAI {
 async function runWithKeyAndModelFallback<T>(
   capability: GeminiCapability,
   models: string[],
-  runner: (ai: GoogleGenAI, model: string) => Promise<T>,
-  budgetMs: number = 24_000
+  runner: (ai: GoogleGenAI, model: string, abortSignal: AbortSignal) => Promise<T>,
+  budgetMs: number = 24_000,
+  perCallTimeoutMs: number = 14_000
 ): Promise<T> {
   const keys = await getOrderedKeys(capability);
   const deadlineMs = Date.now() + budgetMs;
@@ -432,19 +455,22 @@ async function runWithKeyAndModelFallback<T>(
     const remainingMs = deadlineMs - Date.now();
     if (remainingMs <= 1_500) break;
 
-    const ai = createGeminiClient(
-      key,
-      Math.min(18_000, Math.max(4_000, remainingMs))
-    );
+    const ai = createGeminiClient(key);
     for (let mIdx = 0; mIdx < models.length; mIdx++) {
-      if (Date.now() >= deadlineMs - 1_000) break;
+      const iterRemaining = deadlineMs - Date.now();
+      if (iterRemaining <= 1_500) break;
+
       const model = models[mIdx];
       try {
-        const result = await runner(ai, model);
+        const callTimeout = Math.min(perCallTimeoutMs, Math.max(4_000, iterRemaining - 500));
+        const result = await runner(ai, model, AbortSignal.timeout(callTimeout));
         lastWorkingModel.set(capability, model);
         return result;
       } catch (err) {
         lastError = err;
+        if (isPermanentModelNotFoundError(err)) {
+          unsupportedModelsUntil.set(model, Date.now() + 30 * 60_000);
+        }
         if (isKeyQuotaOrAuthError(err)) {
           markKeyCooldown(capability, key, err);
           break; // Shift to next API key immediately
@@ -475,16 +501,17 @@ async function runWithKeyAndModelFallback<T>(
         const remainingMs = deadlineMs - Date.now();
         if (remainingMs <= 1_500) break;
 
-        const ai = createGeminiClient(
-          key,
-          Math.min(14_000, Math.max(4_000, remainingMs))
-        );
+        const ai = createGeminiClient(key);
         try {
-          const result = await runner(ai, model);
+          const callTimeout = Math.min(perCallTimeoutMs, Math.max(4_000, remainingMs - 500));
+          const result = await runner(ai, model, AbortSignal.timeout(callTimeout));
           lastWorkingModel.set(capability, model);
           return result;
         } catch (err) {
           lastError = err;
+          if (isPermanentModelNotFoundError(err)) {
+            unsupportedModelsUntil.set(model, Date.now() + 30 * 60_000);
+          }
           if (
             isKeyQuotaOrAuthError(err) ||
             isModelUnavailableError(err) ||
@@ -498,10 +525,10 @@ async function runWithKeyAndModelFallback<T>(
     }
   }
 
-  // Pass 3: Live ListModels recovery if static model IDs all failed with 404/unsupported
+  // Pass 3: Live ListModels recovery if static model IDs failed with 404/unsupported/timeout
   if (
     capability !== "image" &&
-    isModelUnavailableError(lastError) &&
+    (isModelUnavailableError(lastError) || isTimeoutOrTransientError(lastError)) &&
     Date.now() < deadlineMs - 2_500
   ) {
     const candidateSet = new Set(models);
@@ -514,14 +541,13 @@ async function runWithKeyAndModelFallback<T>(
       );
       if (liveModels.length === 0) continue;
 
-      const ai = createGeminiClient(
-        key,
-        Math.min(14_000, Math.max(4_000, remainingMs))
-      );
+      const ai = createGeminiClient(key);
       for (const liveModel of liveModels) {
-        if (Date.now() >= deadlineMs - 1_500) break;
+        const iterRemaining = deadlineMs - Date.now();
+        if (iterRemaining <= 1_500) break;
         try {
-          const result = await runner(ai, liveModel);
+          const callTimeout = Math.min(perCallTimeoutMs, Math.max(4_000, iterRemaining - 500));
+          const result = await runner(ai, liveModel, AbortSignal.timeout(callTimeout));
           lastWorkingModel.set(capability, liveModel);
           return result;
         } catch (err) {
@@ -569,6 +595,7 @@ export async function researchAITool(
     "6. Real strengths, practical use cases, and known limitations.",
     "",
     "CRITICAL RULES:",
+    "- Keep the research brief concise and factual (200-280 words, crisp bullet points).",
     "- Do NOT invent features, benchmarks, release dates, URLs, or pricing.",
     "- Clearly note anything that could not be verified.",
   ]
@@ -581,13 +608,14 @@ export async function researchAITool(
     const groundedResult = await runWithKeyAndModelFallback(
       "search",
       getTextModelCandidates("search"),
-      async (ai, model) => {
+      async (ai, model, abortSignal) => {
         const res = await ai.models.generateContent({
           model,
           contents: prompt,
           config: {
             tools: [{ googleSearch: {} }],
             temperature: 0.3,
+            abortSignal,
           },
         });
         const text = extractResponseText(res);
@@ -596,7 +624,8 @@ export async function researchAITool(
         }
         return { res, text };
       },
-      16_000
+      18_000,
+      12_000
     );
     response = groundedResult.res;
     researchBrief = groundedResult.text;
@@ -607,12 +636,13 @@ export async function researchAITool(
       const textResult = await runWithKeyAndModelFallback(
         "text",
         getTextModelCandidates("text"),
-        async (ai, model) => {
+        async (ai, model, abortSignal) => {
           const res = await ai.models.generateContent({
             model,
             contents: prompt,
             config: {
               temperature: 0.25,
+              abortSignal,
             },
           });
           const text = extractResponseText(res);
@@ -621,7 +651,8 @@ export async function researchAITool(
           }
           return { res, text };
         },
-        14_000
+        18_000,
+        12_000
       );
       response = textResult.res;
       researchBrief = textResult.text;
@@ -739,13 +770,14 @@ export async function generateArticleAndSeo(params: {
     parsed = await runWithKeyAndModelFallback(
       "text",
       getTextModelCandidates("text"),
-      async (ai, model) => {
+      async (ai, model, abortSignal) => {
         const res = await ai.models.generateContent({
           model,
           contents: prompt,
           config: {
             systemInstruction,
             temperature: 0.6,
+            abortSignal,
             responseMimeType: "application/json",
             responseSchema: {
               type: Type.OBJECT,
@@ -795,7 +827,8 @@ export async function generateArticleAndSeo(params: {
         });
         return parseArticleJsonResponse(res, model);
       },
-      24_000
+      26_000,
+      20_000
     );
   } catch (err) {
     throw formatGeminiError(err, "Article writing failed");
@@ -885,7 +918,7 @@ export async function generateFeaturedImage(params: {
     response = await runWithKeyAndModelFallback(
       "image",
       getImageModelCandidates(),
-      (ai, model) =>
+      (ai, model, abortSignal) =>
         ai.models.generateContent({
           model,
           contents: fullPrompt,
@@ -895,8 +928,11 @@ export async function generateFeaturedImage(params: {
               aspectRatio: "16:9",
             },
             candidateCount: 1,
+            abortSignal,
           },
-        })
+        }),
+      20_000,
+      15_000
     );
   } catch (err) {
     throw formatGeminiError(err, "Featured image generation failed");
@@ -972,6 +1008,7 @@ export async function researchAINews(params: {
     "5. Any caveats, limitations, or unanswered questions.",
     "",
     "CRITICAL RULES:",
+    "- Keep the research dossier concise and factual (200-280 words, crisp bullet points).",
     "- NEVER fabricate quotes, stats, benchmarks, dates, or URLs.",
     "- If the excerpt only covers part of the story, stick strictly to verifiable facts and context.",
   ].join("\n");
@@ -982,13 +1019,14 @@ export async function researchAINews(params: {
     const groundedResult = await runWithKeyAndModelFallback(
       "search",
       getTextModelCandidates("search"),
-      async (ai, model) => {
+      async (ai, model, abortSignal) => {
         const res = await ai.models.generateContent({
           model,
           contents: prompt,
           config: {
             tools: [{ googleSearch: {} }],
             temperature: 0.25,
+            abortSignal,
           },
         });
         const text = extractResponseText(res);
@@ -997,7 +1035,8 @@ export async function researchAINews(params: {
         }
         return { res, text };
       },
-      16_000
+      18_000,
+      12_000
     );
     response = groundedResult.res;
     researchBrief = groundedResult.text;
@@ -1006,12 +1045,13 @@ export async function researchAINews(params: {
       const textResult = await runWithKeyAndModelFallback(
         "text",
         getTextModelCandidates("text"),
-        async (ai, model) => {
+        async (ai, model, abortSignal) => {
           const res = await ai.models.generateContent({
             model,
             contents: prompt,
             config: {
               temperature: 0.25,
+              abortSignal,
             },
           });
           const text = extractResponseText(res);
@@ -1020,7 +1060,8 @@ export async function researchAINews(params: {
           }
           return { res, text };
         },
-        14_000
+        18_000,
+        12_000
       );
       response = textResult.res;
       researchBrief = textResult.text;
@@ -1146,13 +1187,14 @@ export async function generateNewsArticleAndSeo(params: {
     parsed = await runWithKeyAndModelFallback(
       "text",
       getTextModelCandidates("text"),
-      async (ai, model) => {
+      async (ai, model, abortSignal) => {
         const res = await ai.models.generateContent({
           model,
           contents: prompt,
           config: {
             systemInstruction,
             temperature: 0.65,
+            abortSignal,
             responseMimeType: "application/json",
             responseSchema: {
               type: Type.OBJECT,
@@ -1202,7 +1244,8 @@ export async function generateNewsArticleAndSeo(params: {
         });
         return parseArticleJsonResponse(res, model);
       },
-      24_000
+      26_000,
+      20_000
     );
   } catch (err) {
     throw formatGeminiError(err, "AI News article writing failed");
@@ -1303,14 +1346,17 @@ export async function generateBlueskyPostText(
     const response = await runWithKeyAndModelFallback(
       "text",
       getTextModelCandidates(),
-      (ai, model) =>
+      (ai, model, abortSignal) =>
         ai.models.generateContent({
           model,
           contents: prompt,
           config: {
             temperature: 0.7,
+            abortSignal,
           },
-        })
+        }),
+      15_000,
+      10_000
     );
 
     let hookPart = (response.text ?? "")
