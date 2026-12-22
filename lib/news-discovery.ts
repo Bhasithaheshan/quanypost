@@ -286,6 +286,16 @@ export async function fetchSourceArticleContext(
 ): Promise<{ finalUrl: string; title: string; excerpt: string } | null> {
   if (!sourceUrl || !/^https?:\/\//i.test(sourceUrl)) return null;
 
+  // Google News RSS URLs perform client-side JS redirects and do not return article body text
+  try {
+    const parsedHost = new URL(sourceUrl).hostname.toLowerCase();
+    if (parsedHost === "news.google.com" || parsedHost.endsWith(".news.google.com")) {
+      return null;
+    }
+  } catch {
+    return null;
+  }
+
   try {
     const res = await fetch(sourceUrl, {
       redirect: "follow",
@@ -294,7 +304,7 @@ export async function fetchSourceArticleContext(
           "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
         Accept: "text/html,application/xhtml+xml",
       },
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(3500),
       cache: "no-store",
     });
 

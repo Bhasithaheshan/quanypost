@@ -71,6 +71,7 @@ export async function POST(request: NextRequest) {
   }
 
   const encoder = new TextEncoder();
+  const pipelineDeadlineMs = Date.now() + 52_000;
   const stream = new ReadableStream({
     async start(controller) {
       const send = (event: StreamProgressEvent) => {
@@ -129,9 +130,17 @@ export async function POST(request: NextRequest) {
         });
 
         try {
+          const remainingForImage = pipelineDeadlineMs - Date.now();
+          if (remainingForImage < 6000) {
+            throw new Error(
+              "Saved article text before server time limit; click 'Regenerate Image' to add the cover image."
+            );
+          }
+
           const imageResult = await generateEditorialFeaturedImage({
             toolName,
             imagePrompt: generated.imagePrompt,
+            timeoutMs: Math.min(20_000, remainingForImage - 3000),
           });
 
           send({

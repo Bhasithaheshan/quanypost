@@ -246,6 +246,7 @@ export async function generateCloudflareFeaturedImage(params: {
   toolName: string;
   imagePrompt: string;
   customPrompt?: string;
+  timeoutMs?: number;
 }): Promise<CloudflareImageResult> {
   const allCreds = await getAllCloudflareCredentials();
   if (allCreds.length === 0) {
@@ -256,12 +257,18 @@ export async function generateCloudflareFeaturedImage(params: {
 
   const orderedCreds = getOrderedCloudflareCredentials(allCreds);
   const prompt = buildCloudflareImagePrompt(params);
+  const deadlineMs = Date.now() + Math.max(6_000, params.timeoutMs ?? 24_000);
   let lastError = "Cloudflare Workers AI image generation failed.";
 
   for (const cred of orderedCreds) {
     const models = getModelCandidates(cred.preferredModel);
 
     for (const model of models) {
+      const remainingMs = deadlineMs - Date.now();
+      if (remainingMs <= 1_500) {
+        break;
+      }
+
       const endpoint = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(
         cred.accountId
       )}/ai/run/${model}`;
@@ -274,7 +281,7 @@ export async function generateCloudflareFeaturedImage(params: {
             "Content-Type": "application/json",
           },
           body: JSON.stringify(buildModelRequestBody(model, prompt)),
-          signal: AbortSignal.timeout(45_000),
+          signal: AbortSignal.timeout(Math.min(16_000, remainingMs)),
         });
 
         const contentType = res.headers.get("content-type")?.toLowerCase() ?? "";

@@ -119,15 +119,63 @@ export function DashboardClient({
     setActiveStage("researching");
     setCompletedStages([]);
     setIsGenerating(true);
+    scrollToWorkspaceTop();
 
     const endpoint =
       req.mode === "ai-news" ? "/api/news/generate" : "/api/articles/generate";
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 110_000);
+
+    let receivedTerminalEvent = false;
+
+    const processEventLine = (rawLine: string) => {
+      const line = rawLine.trim();
+      if (!line) return;
+
+      let event: StreamProgressEvent;
+      try {
+        event = JSON.parse(line) as StreamProgressEvent;
+      } catch {
+        throw new Error(
+          "Server returned an unexpected response while generating. Please click Retry Generation."
+        );
+      }
+
+      if (event.type === "progress" && event.stage) {
+        const stageIdx = GENERATION_STAGES.findIndex(
+          (s) => s.id === event.stage
+        );
+        setActiveStage(event.stage);
+        setCompletedStages(
+          GENERATION_STAGES.slice(0, Math.max(0, stageIdx)).map((s) => s.id)
+        );
+        if (event.message) {
+          setProgressMessage(event.message);
+        }
+      } else if (event.type === "complete" && event.article) {
+        receivedTerminalEvent = true;
+        setCompletedStages(GENERATION_STAGES.map((s) => s.id));
+        setActiveStage("ready");
+        setGenerationWarning(event.warning ?? "");
+        setProgressMessage(
+          event.message ?? "Article ready for your review and approval."
+        );
+        upsertArticle(event.article);
+      } else if (event.type === "error") {
+        receivedTerminalEvent = true;
+        throw new Error(
+          event.error ?? "Article generation encountered an error."
+        );
+      }
+    };
 
     try {
       const res = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(req.payload),
+        signal: controller.signal,
       });
 
       if (res.status === 401) {
@@ -169,44 +217,33 @@ export function DashboardClient({
         buffer = lines.pop() ?? "";
 
         for (const rawLine of lines) {
-          const line = rawLine.trim();
-          if (!line) continue;
-
-          const event = JSON.parse(line) as StreamProgressEvent;
-          if (event.type === "progress" && event.stage) {
-            const stageIdx = GENERATION_STAGES.findIndex(
-              (s) => s.id === event.stage
-            );
-            setActiveStage(event.stage);
-            setCompletedStages(
-              GENERATION_STAGES.slice(0, Math.max(0, stageIdx)).map((s) => s.id)
-            );
-            if (event.message) {
-              setProgressMessage(event.message);
-            }
-          } else if (event.type === "complete" && event.article) {
-            setCompletedStages(GENERATION_STAGES.map((s) => s.id));
-            setActiveStage("ready");
-            setGenerationWarning(event.warning ?? "");
-            setProgressMessage(
-              event.message ?? "Article ready for your review and approval."
-            );
-            upsertArticle(event.article);
-          } else if (event.type === "error") {
-            throw new Error(
-              event.error ?? "Article generation encountered an error."
-            );
-          }
+          processEventLine(rawLine);
         }
       }
+
+      buffer += decoder.decode();
+      if (buffer.trim()) {
+        processEventLine(buffer);
+      }
+
+      if (!receivedTerminalEvent) {
+        throw new Error(
+          "Generation stream ended before completion (likely a server timeout). Please click Retry Generation."
+        );
+      }
     } catch (err) {
+      const isAbort =
+        err instanceof DOMException && err.name === "AbortError";
       setGenerationError(
-        err instanceof Error
-          ? err.message
-          : "Unexpected error during article generation."
+        isAbort
+          ? "Generation timed out waiting for the server. Please click Retry Generation."
+          : err instanceof Error
+            ? err.message
+            : "Unexpected error during article generation."
       );
       setProgressMessage("");
     } finally {
+      clearTimeout(timeoutId);
       setIsGenerating(false);
     }
   }
@@ -446,8 +483,22 @@ export function DashboardClient({
             ) : (
               <>
                 <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 xl:gap-8 items-start">
-                  {/* Studio Input Form + 7-Stage Pipeline Progress */}
+                  {/* 7-Stage Pipeline Progress (Top so errors & status are always visible) + Input Form */}
                   <div className="xl:col-span-5 space-y-6">
+                    <GenerationProgress
+                      activeStage={activeStage}
+                      completedStages={completedStages}
+                      statusMessage={progressMessage}
+                      warningMessage={generationWarning}
+                      errorMessage={generationError}
+                      isGenerating={isGenerating}
+                      onRetry={
+                        lastGenerateRequest
+                          ? () => runGenerationStream(lastGenerateRequest)
+                          : undefined
+                      }
+                    />
+
                     {studioMode === "ai-tools" ? (
                       <ArticleGeneratorForm
                         isGenerating={isGenerating}
@@ -472,20 +523,6 @@ export function DashboardClient({
                         onDismissDuplicates={() => setDuplicates([])}
                       />
                     )}
-
-                    <GenerationProgress
-                      activeStage={activeStage}
-                      completedStages={completedStages}
-                      statusMessage={progressMessage}
-                      warningMessage={generationWarning}
-                      errorMessage={generationError}
-                      isGenerating={isGenerating}
-                      onRetry={
-                        lastGenerateRequest
-                          ? () => runGenerationStream(lastGenerateRequest)
-                          : undefined
-                      }
-                    />
                   </div>
 
                   {/* Full Preview, Edit, Blogger Approval & Bluesky Promotion */}

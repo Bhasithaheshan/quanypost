@@ -61,9 +61,12 @@ export async function POST(request: NextRequest) {
   const videoId = youtubeUrl ? extractYouTubeVideoId(youtubeUrl) ?? "" : "";
 
   if (!allowDuplicate) {
+    const bloggerTimeout = new Promise<Awaited<ReturnType<typeof listRecentBloggerPosts>>>(
+      (resolve) => setTimeout(() => resolve([]), 4000)
+    );
     const [localDuplicates, bloggerPosts] = await Promise.all([
       findDuplicateNewsArticles(headline, sourceUrl),
-      listRecentBloggerPosts(40),
+      Promise.race([listRecentBloggerPosts(40).catch(() => []), bloggerTimeout]),
     ]);
 
     const liveBloggerMatches = bloggerPosts
@@ -102,6 +105,7 @@ export async function POST(request: NextRequest) {
   }
 
   const encoder = new TextEncoder();
+  const pipelineDeadlineMs = Date.now() + 52_000;
   const stream = new ReadableStream({
     async start(controller) {
       const send = (event: StreamProgressEvent) => {
@@ -165,9 +169,17 @@ export async function POST(request: NextRequest) {
         });
 
         try {
+          const remainingForImage = pipelineDeadlineMs - Date.now();
+          if (remainingForImage < 6000) {
+            throw new Error(
+              "Saved article text before server time limit; click 'Regenerate Image' to add the cover image."
+            );
+          }
+
           const imageResult = await generateEditorialFeaturedImage({
             toolName: headline,
             imagePrompt: generated.imagePrompt,
+            timeoutMs: Math.min(20_000, remainingForImage - 3000),
           });
 
           send({

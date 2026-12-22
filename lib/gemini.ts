@@ -16,6 +16,8 @@ type GeminiCapability = "search" | "text" | "image";
 
 // In-memory per-key+capability cooldown timestamps (epoch ms)
 const keyCooldownUntil = new Map<string, number>();
+// Remember last model that succeeded per capability to skip 404/slow fallbacks
+const lastWorkingModel = new Map<GeminiCapability, string>();
 let lastKnownGeminiKeyCount = 0;
 
 /**
@@ -188,22 +190,26 @@ function markKeyCooldown(
   keyCooldownUntil.set(`${capability}:${key}`, Date.now() + durationMs);
 }
 
-function getTextModelCandidates(): string[] {
+function getTextModelCandidates(capability: GeminiCapability = "text"): string[] {
   const configured = process.env.GEMINI_TEXT_MODEL?.trim();
+  const preferred = lastWorkingModel.get(capability);
   const candidates = [
+    preferred,
     configured,
+    "gemini-2.5-flash",
     "gemini-3.5-flash",
+    "gemini-2.5-flash-lite",
     "gemini-3.5-flash-lite",
-    "gemini-3.1-flash-lite",
-    "gemini-3.6-flash",
-    "gemini-3.8-flash",
+    "gemini-3-flash-preview",
   ].filter((m): m is string => Boolean(m));
   return [...new Set(candidates)];
 }
 
 function getImageModelCandidates(): string[] {
   const configured = process.env.GEMINI_IMAGE_MODEL?.trim();
+  const preferred = lastWorkingModel.get("image");
   const candidates = [
+    preferred,
     configured,
     "gemini-3.1-flash-image",
     "gemini-3.1-flash-lite-image",
@@ -232,6 +238,7 @@ function isModelUnavailableError(err: unknown): boolean {
   const message = err instanceof Error ? err.message : String(err);
   return (
     /EMPTY_RESPONSE/i.test(message) ||
+    /INVALID_JSON/i.test(message) ||
     /not found/i.test(message) ||
     /404/.test(message) ||
     /503/.test(message) ||
@@ -241,6 +248,36 @@ function isModelUnavailableError(err: unknown): boolean {
     /invalid model/i.test(message) ||
     /deprecated/i.test(message)
   );
+}
+
+function isTimeoutOrTransientError(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : String(err);
+  return (
+    /timeout|timed out|abort|ECONNRESET|ETIMEDOUT|fetch failed|network/i.test(message)
+  );
+}
+
+function parseArticleJsonResponse(
+  response: Parameters<typeof extractResponseText>[0],
+  model: string
+): Record<string, unknown> {
+  const rawText = extractResponseText(response);
+  if (!rawText) {
+    throw new Error(`EMPTY_RESPONSE from ${model}`);
+  }
+  try {
+    return JSON.parse(rawText) as Record<string, unknown>;
+  } catch {
+    const jsonMatch = rawText.match(/\{[\s\S]*\}/);
+    if (!jsonMatch) {
+      throw new Error(`INVALID_JSON from ${model}`);
+    }
+    try {
+      return JSON.parse(jsonMatch[0]) as Record<string, unknown>;
+    } catch {
+      throw new Error(`INVALID_JSON from ${model}`);
+    }
+  }
 }
 
 /**
@@ -319,18 +356,28 @@ export function formatGeminiError(err: unknown, context: string): Error {
 async function runWithKeyAndModelFallback<T>(
   capability: GeminiCapability,
   models: string[],
-  runner: (ai: GoogleGenAI, model: string) => Promise<T>
+  runner: (ai: GoogleGenAI, model: string) => Promise<T>,
+  budgetMs: number = 24_000
 ): Promise<T> {
   const keys = await getOrderedKeys(capability);
+  const deadlineMs = Date.now() + budgetMs;
   let lastError: unknown;
 
-  // Pass 1: Shift keys immediately on key/quota errors, fallback models on model errors
+  // Pass 1: Shift keys immediately on key/quota errors, fallback models on model/timeout errors
   for (const key of keys) {
-    const ai = new GoogleGenAI({ apiKey: key });
+    const remainingMs = deadlineMs - Date.now();
+    if (remainingMs <= 1_500) break;
+
+    const ai = new GoogleGenAI({
+      apiKey: key,
+      httpOptions: { timeout: Math.min(18_000, Math.max(4_000, remainingMs)) },
+    });
     for (let mIdx = 0; mIdx < models.length; mIdx++) {
+      if (Date.now() >= deadlineMs - 1_000) break;
       const model = models[mIdx];
       try {
         const result = await runner(ai, model);
+        lastWorkingModel.set(capability, model);
         return result;
       } catch (err) {
         lastError = err;
@@ -339,8 +386,14 @@ async function runWithKeyAndModelFallback<T>(
           break; // Shift to next API key immediately
         }
         const hasNextModel = mIdx < models.length - 1;
-        if (hasNextModel && isModelUnavailableError(err)) {
+        if (
+          hasNextModel &&
+          (isModelUnavailableError(err) || isTimeoutOrTransientError(err))
+        ) {
           continue; // Try next model on this key
+        }
+        if (isTimeoutOrTransientError(err)) {
+          break; // Try next key if single model timed out
         }
         throw err;
       }
@@ -348,15 +401,31 @@ async function runWithKeyAndModelFallback<T>(
   }
 
   // Pass 2: If all keys hit 429 on model[0] (e.g. model-specific RPM), try fallback models across keys
-  if (models.length > 1 && isKeyQuotaOrAuthError(lastError)) {
+  if (
+    models.length > 1 &&
+    isKeyQuotaOrAuthError(lastError) &&
+    Date.now() < deadlineMs - 2_000
+  ) {
     for (const model of models.slice(1)) {
       for (const key of keys) {
-        const ai = new GoogleGenAI({ apiKey: key });
+        const remainingMs = deadlineMs - Date.now();
+        if (remainingMs <= 1_500) break;
+
+        const ai = new GoogleGenAI({
+          apiKey: key,
+          httpOptions: { timeout: Math.min(14_000, Math.max(4_000, remainingMs)) },
+        });
         try {
-          return await runner(ai, model);
+          const result = await runner(ai, model);
+          lastWorkingModel.set(capability, model);
+          return result;
         } catch (err) {
           lastError = err;
-          if (isKeyQuotaOrAuthError(err) || isModelUnavailableError(err)) {
+          if (
+            isKeyQuotaOrAuthError(err) ||
+            isModelUnavailableError(err) ||
+            isTimeoutOrTransientError(err)
+          ) {
             continue;
           }
           throw err;
@@ -365,7 +434,9 @@ async function runWithKeyAndModelFallback<T>(
     }
   }
 
-  throw lastError instanceof Error ? lastError : new Error(String(lastError));
+  throw lastError instanceof Error
+    ? lastError
+    : new Error(String(lastError || "Gemini request timed out before completing."));
 }
 
 export interface ResearchResult {
@@ -408,7 +479,7 @@ export async function researchAITool(
   try {
     const groundedResult = await runWithKeyAndModelFallback(
       "search",
-      getTextModelCandidates(),
+      getTextModelCandidates("search"),
       async (ai, model) => {
         const res = await ai.models.generateContent({
           model,
@@ -423,7 +494,8 @@ export async function researchAITool(
           throw new Error(`EMPTY_RESPONSE from ${model}`);
         }
         return { res, text };
-      }
+      },
+      16_000
     );
     response = groundedResult.res;
     researchBrief = groundedResult.text;
@@ -433,7 +505,7 @@ export async function researchAITool(
     try {
       const textResult = await runWithKeyAndModelFallback(
         "text",
-        getTextModelCandidates(),
+        getTextModelCandidates("text"),
         async (ai, model) => {
           const res = await ai.models.generateContent({
             model,
@@ -447,7 +519,8 @@ export async function researchAITool(
             throw new Error(`EMPTY_RESPONSE from ${model}`);
           }
           return { res, text };
-        }
+        },
+        14_000
       );
       response = textResult.res;
       researchBrief = textResult.text;
@@ -560,13 +633,13 @@ export async function generateArticleAndSeo(params: {
     .filter(Boolean)
     .join("\n");
 
-  let response;
+  let parsed: Record<string, unknown>;
   try {
-    response = await runWithKeyAndModelFallback(
+    parsed = await runWithKeyAndModelFallback(
       "text",
-      getTextModelCandidates(),
-      (ai, model) =>
-        ai.models.generateContent({
+      getTextModelCandidates("text"),
+      async (ai, model) => {
+        const res = await ai.models.generateContent({
           model,
           contents: prompt,
           config: {
@@ -618,26 +691,13 @@ export async function generateArticleAndSeo(params: {
               ],
             },
           },
-        })
+        });
+        return parseArticleJsonResponse(res, model);
+      },
+      24_000
     );
   } catch (err) {
     throw formatGeminiError(err, "Article writing failed");
-  }
-
-  const rawText = response.text?.trim() ?? "";
-  if (!rawText) {
-    throw new Error("Gemini returned an empty article payload.");
-  }
-
-  let parsed: Record<string, unknown>;
-  try {
-    parsed = JSON.parse(rawText) as Record<string, unknown>;
-  } catch {
-    const jsonMatch = rawText.match(/\{[\s\S]*\}/);
-    if (!jsonMatch) {
-      throw new Error("Gemini returned invalid JSON for article generation.");
-    }
-    parsed = JSON.parse(jsonMatch[0]) as Record<string, unknown>;
   }
 
   const seoTitle = String(parsed.seoTitle || `${toolName}: Complete Guide & Review`).trim();
@@ -820,7 +880,7 @@ export async function researchAINews(params: {
   try {
     const groundedResult = await runWithKeyAndModelFallback(
       "search",
-      getTextModelCandidates(),
+      getTextModelCandidates("search"),
       async (ai, model) => {
         const res = await ai.models.generateContent({
           model,
@@ -835,7 +895,8 @@ export async function researchAINews(params: {
           throw new Error(`EMPTY_RESPONSE from ${model}`);
         }
         return { res, text };
-      }
+      },
+      16_000
     );
     response = groundedResult.res;
     researchBrief = groundedResult.text;
@@ -843,7 +904,7 @@ export async function researchAINews(params: {
     try {
       const textResult = await runWithKeyAndModelFallback(
         "text",
-        getTextModelCandidates(),
+        getTextModelCandidates("text"),
         async (ai, model) => {
           const res = await ai.models.generateContent({
             model,
@@ -857,7 +918,8 @@ export async function researchAINews(params: {
             throw new Error(`EMPTY_RESPONSE from ${model}`);
           }
           return { res, text };
-        }
+        },
+        14_000
       );
       response = textResult.res;
       researchBrief = textResult.text;
@@ -978,13 +1040,13 @@ export async function generateNewsArticleAndSeo(params: {
     .filter(Boolean)
     .join("\n");
 
-  let response;
+  let parsed: Record<string, unknown>;
   try {
-    response = await runWithKeyAndModelFallback(
+    parsed = await runWithKeyAndModelFallback(
       "text",
-      getTextModelCandidates(),
-      (ai, model) =>
-        ai.models.generateContent({
+      getTextModelCandidates("text"),
+      async (ai, model) => {
+        const res = await ai.models.generateContent({
           model,
           contents: prompt,
           config: {
@@ -1036,26 +1098,13 @@ export async function generateNewsArticleAndSeo(params: {
               ],
             },
           },
-        })
+        });
+        return parseArticleJsonResponse(res, model);
+      },
+      24_000
     );
   } catch (err) {
     throw formatGeminiError(err, "AI News article writing failed");
-  }
-
-  const rawText = response.text?.trim() ?? "";
-  if (!rawText) {
-    throw new Error("Gemini returned an empty news article payload.");
-  }
-
-  let parsed: Record<string, unknown>;
-  try {
-    parsed = JSON.parse(rawText) as Record<string, unknown>;
-  } catch {
-    const jsonMatch = rawText.match(/\{[\s\S]*\}/);
-    if (!jsonMatch) {
-      throw new Error("Gemini returned invalid JSON for news article generation.");
-    }
-    parsed = JSON.parse(jsonMatch[0]) as Record<string, unknown>;
   }
 
   const seoTitle = String(parsed.seoTitle || headline).trim();

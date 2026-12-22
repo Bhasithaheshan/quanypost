@@ -24,6 +24,7 @@ export async function generateEditorialFeaturedImage(params: {
   toolName: string;
   imagePrompt: string;
   customPrompt?: string;
+  timeoutMs?: number;
 }): Promise<CombinedFeaturedImageResult> {
   const cfCreds = await getAllCloudflareCredentials();
   let cfError: Error | null = null;
