@@ -56,8 +56,9 @@ export function SetupGuideModal({
       <div className="max-h-[75dvh] overflow-y-auto px-6 py-5 space-y-5 text-sm text-slate-700 dark:text-slate-300">
         <div className="rounded-xl border border-blue-200 dark:border-blue-800 bg-blue-50/70 dark:bg-blue-950/50 p-4 text-xs text-blue-900 dark:text-blue-200">
           <strong>AlphaPost.io Isolation Guarantee:</strong> This dashboard only
-          inserts new posts under your explicit approval with the{" "}
-          <code>AI Tools</code> or <code>AI news</code> label on your existing{" "}
+          inserts new posts under your explicit approval with{" "}
+          <code>AI News</code>, <code>Financial News</code>,{" "}
+          <code>USA News</code>, or <code>UK News</code> labels on your existing{" "}
           <strong>Quant Post</strong> blog. It never modifies or deletes
           AlphaPost.io workflows or posts.
         </div>

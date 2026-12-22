@@ -18,9 +18,9 @@ import {
 } from "@/lib/storage";
 import type { ArticleRecord, StreamProgressEvent } from "@/lib/types";
 import {
-  MANDATORY_NEWS_LABEL,
   generateNewsSchema,
   normalizeBloggerLabels,
+  resolveBloggerLabelRequirements,
 } from "@/lib/validation";
 import { buildCanonicalYouTubeUrl, extractYouTubeVideoId } from "@/lib/youtube";
 
@@ -48,6 +48,8 @@ export async function POST(request: NextRequest) {
   }
 
   const {
+    newsCategory,
+    newsSubcategory,
     headline,
     sourceUrl,
     sourceName,
@@ -57,6 +59,19 @@ export async function POST(request: NextRequest) {
     additionalInstructions,
     allowDuplicate,
   } = parsed.data;
+
+  const labelReqs = resolveBloggerLabelRequirements({
+    contentType: newsCategory,
+    newsCategory,
+    newsSubcategory,
+  });
+
+  const categoryDisplayName =
+    newsCategory === "financial-news"
+      ? "Financial News"
+      : newsCategory === "usa-uk-news"
+        ? "USA / UK News"
+        : "AI News";
 
   const videoId = youtubeUrl ? extractYouTubeVideoId(youtubeUrl) ?? "" : "";
 
@@ -121,10 +136,12 @@ export async function POST(request: NextRequest) {
         send({
           type: "progress",
           stage: "researching",
-          message: `Researching breaking facts and source details for "${headline}"...`,
+          message: `Researching ${categoryDisplayName} sources and facts for "${headline}"...`,
         });
         const research = await researchAINews({
           headline,
+          newsCategory,
+          newsSubcategory,
           sourceUrl,
           sourceName,
           sourceSummary,
@@ -132,29 +149,35 @@ export async function POST(request: NextRequest) {
           additionalInstructions,
         });
 
-        // Stage 2: Write Compelling AI News Article
+        // Stage 2: Write Compelling News Article
         send({
           type: "progress",
           stage: "writing",
-          message: "Writing reader-ready US/UK breaking AI news journalism...",
+          message: `Writing reader-ready US/UK ${categoryDisplayName} journalism...`,
         });
         const generated = await generateNewsArticleAndSeo({
           headline,
+          newsCategory,
+          newsSubcategory,
           youtubeUrl: canonicalYoutubeUrl,
           additionalInstructions,
           researchBrief: research.researchBrief,
           sources: research.sources,
         });
 
-        // Stage 3: SEO Metadata & AI News Labels
+        // Stage 3: SEO Metadata & Category Labels
         send({
           type: "progress",
           stage: "seo",
-          message: "Finalizing SEO headline, metadata, and AI News Blogger labels...",
+          message: `Finalizing SEO headline, metadata, and ${labelReqs.primaryLabel} Blogger labels...`,
         });
         const normalizedSeo = {
           ...generated.seo,
-          labels: normalizeBloggerLabels(generated.seo.labels, MANDATORY_NEWS_LABEL),
+          labels: normalizeBloggerLabels(
+            generated.seo.labels,
+            labelReqs.primaryLabel,
+            labelReqs.requiredLabels
+          ),
         };
 
         // Stage 4 & 5: Featured Image Generation + Cloudinary Upload (with graceful fallback)
@@ -165,7 +188,7 @@ export async function POST(request: NextRequest) {
         send({
           type: "progress",
           stage: "generating_image",
-          message: "Generating 16:9 editorial AI news cover image with Workers AI / Gemini...",
+          message: `Generating context-aware 16:9 ${categoryDisplayName} cover image...`,
         });
 
         try {
@@ -179,6 +202,8 @@ export async function POST(request: NextRequest) {
           const imageResult = await generateEditorialFeaturedImage({
             toolName: headline,
             imagePrompt: generated.imagePrompt,
+            newsCategory,
+            newsSubcategory,
             timeoutMs: Math.min(20_000, remainingForImage - 3000),
           });
 
@@ -223,7 +248,9 @@ export async function POST(request: NextRequest) {
         // Stage 7: Save Draft & Ready for Explicit Approval
         const record: ArticleRecord = {
           id,
-          contentType: "ai-news",
+          contentType: newsCategory,
+          newsCategory,
+          newsSubcategory: newsSubcategory || undefined,
           toolName: headline,
           sourceUrl: sourceUrl || research.sources[0]?.url || undefined,
           newsDate: newsDate || now,
@@ -251,8 +278,8 @@ export async function POST(request: NextRequest) {
           stage: "ready",
           warning: imageWarning,
           message: imageWarning
-            ? "AI News article & SEO saved as draft. Add or generate an image before publishing."
-            : "AI News article generated and ready for your review.",
+            ? `${categoryDisplayName} article & SEO saved as draft. Add or generate an image before publishing.`
+            : `${categoryDisplayName} article generated and ready for your review.`,
           article: record,
         });
       } catch (err) {

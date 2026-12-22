@@ -7,6 +7,7 @@ import {
   getGeminiApiKeysAsync,
   type GeneratedImageResult,
 } from "./gemini";
+import type { NewsCategory } from "./types";
 
 export interface CombinedFeaturedImageResult extends GeneratedImageResult {
   provider: "cloudflare" | "gemini";
@@ -24,6 +25,8 @@ export async function generateEditorialFeaturedImage(params: {
   toolName: string;
   imagePrompt: string;
   customPrompt?: string;
+  newsCategory?: NewsCategory;
+  newsSubcategory?: string;
   timeoutMs?: number;
 }): Promise<CombinedFeaturedImageResult> {
   const cfCreds = await getAllCloudflareCredentials();

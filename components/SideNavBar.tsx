@@ -13,14 +13,12 @@ import {
   Settings,
   ShieldCheck,
   Sparkles,
-  Wrench,
 } from "lucide-react";
 import type { StudioView } from "@/lib/types";
 
 interface SideNavBarProps {
   activeMode: StudioView;
   onSelectMode: (mode: StudioView) => void;
-  toolsCount: number;
   newsCount: number;
   blueskyConnected: boolean;
   totalApiCount: number;
@@ -131,7 +129,6 @@ function SidebarNavButton({
 export function SideNavBar({
   activeMode,
   onSelectMode,
-  toolsCount,
   newsCount,
   blueskyConnected,
   totalApiCount,
@@ -161,7 +158,7 @@ export function SideNavBar({
                 Quant Post
               </h1>
               <span className="inline-flex items-center rounded-full bg-blue-50 dark:bg-blue-950/60 px-2 py-0.5 text-[11px] font-semibold text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
-                Tools &amp; News Studio
+                News Hub Studio
               </span>
             </div>
             <p className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1 mt-0.5">
@@ -170,7 +167,7 @@ export function SideNavBar({
                 aria-hidden="true"
               />
               <span className="truncate">
-                Independent from AlphaPost.io &bull; AI Tools &amp; AI news
+                Independent from AlphaPost.io &bull; AI, Financial &amp; USA / UK News
               </span>
             </p>
           </div>
@@ -179,29 +176,16 @@ export function SideNavBar({
         <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
           <button
             type="button"
-            aria-current={activeMode === "ai-tools" ? "page" : undefined}
-            onClick={() => onSelectMode("ai-tools")}
+            aria-current={activeMode === "news-hub" ? "page" : undefined}
+            onClick={() => onSelectMode("news-hub")}
             className={`flex-1 inline-flex items-center justify-center gap-1.5 min-h-[40px] rounded-xl px-3 py-2 text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
-              activeMode === "ai-tools"
-                ? "bg-blue-600 text-white shadow-sm shadow-blue-600/25"
-                : "border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.06]"
-            }`}
-          >
-            <Wrench className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>AI Tools ({toolsCount})</span>
-          </button>
-          <button
-            type="button"
-            aria-current={activeMode === "ai-news" ? "page" : undefined}
-            onClick={() => onSelectMode("ai-news")}
-            className={`flex-1 inline-flex items-center justify-center gap-1.5 min-h-[40px] rounded-xl px-3 py-2 text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
-              activeMode === "ai-news"
+              activeMode === "news-hub"
                 ? "bg-blue-600 text-white shadow-sm shadow-blue-600/25"
                 : "border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.06]"
             }`}
           >
             <Newspaper className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>AI News ({newsCount})</span>
+            <span>News Hub ({newsCount})</span>
           </button>
           <button
             type="button"
@@ -257,7 +241,7 @@ export function SideNavBar({
                     Quant Post
                   </h1>
                   <span className="mt-1 inline-flex items-center rounded-full bg-blue-50 dark:bg-blue-950/60 px-2 py-0.5 text-[10px] font-semibold text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800/80">
-                    Tools &amp; News Studio
+                    News Hub Studio
                   </span>
                 </div>
               )}
@@ -286,13 +270,17 @@ export function SideNavBar({
                 aria-hidden="true"
               />
               <span>
-                Independent from AlphaPost.io &bull; Publishes under{" "}
+                Independent from AlphaPost.io &bull; Publishes{" "}
                 <strong className="font-semibold text-slate-700 dark:text-slate-200">
-                  AI Tools
+                  AI News
+                </strong>
+                ,{" "}
+                <strong className="font-semibold text-slate-700 dark:text-slate-200">
+                  Financial News
                 </strong>{" "}
-                or{" "}
+                &amp;{" "}
                 <strong className="font-semibold text-slate-700 dark:text-slate-200">
-                  AI news
+                  USA / UK News
                 </strong>
               </span>
             </p>
@@ -309,23 +297,13 @@ export function SideNavBar({
 
           <nav className="space-y-1.5" aria-label="Main Menu">
             <SidebarNavButton
-              icon={<Wrench className="h-4 w-4" aria-hidden="true" />}
-              label="AI Tools"
-              collapsed={collapsed}
-              active={activeMode === "ai-tools"}
-              badge={toolsCount}
-              title={`AI Tools (${toolsCount})`}
-              onClick={() => onSelectMode("ai-tools")}
-            />
-
-            <SidebarNavButton
               icon={<Newspaper className="h-4 w-4" aria-hidden="true" />}
-              label="AI News"
+              label="News Hub"
               collapsed={collapsed}
-              active={activeMode === "ai-news"}
+              active={activeMode === "news-hub"}
               badge={newsCount}
-              title={`AI News (${newsCount})`}
-              onClick={() => onSelectMode("ai-news")}
+              title={`News Hub (${newsCount})`}
+              onClick={() => onSelectMode("news-hub")}
             />
 
             <SidebarNavButton

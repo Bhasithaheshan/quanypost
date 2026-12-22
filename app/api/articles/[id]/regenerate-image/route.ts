@@ -4,7 +4,7 @@ import { uploadFeaturedImage } from "@/lib/cloudinary";
 import { generateEditorialFeaturedImage } from "@/lib/image-generation";
 import { buildBloggerArticleHtml } from "@/lib/html-builder";
 import { getArticle, saveArticle } from "@/lib/storage";
-import { regenerateImageSchema } from "@/lib/validation";
+import { regenerateImageSchema, resolveNewsCategory } from "@/lib/validation";
 
 export const maxDuration = 60;
 
@@ -38,10 +38,13 @@ export async function POST(request: NextRequest, { params }: ParamsContext) {
   }
 
   try {
+    const resolvedCategory = resolveNewsCategory(existing) ?? undefined;
     const generatedImage = await generateEditorialFeaturedImage({
       toolName: existing.toolName,
       imagePrompt: existing.imagePrompt,
       customPrompt: parsed.data.customPrompt,
+      newsCategory: resolvedCategory,
+      newsSubcategory: existing.newsSubcategory,
     });
 
     const uploaded = await uploadFeaturedImage({

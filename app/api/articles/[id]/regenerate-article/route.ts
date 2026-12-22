@@ -12,9 +12,10 @@ import {
 } from "@/lib/html-builder";
 import { getArticle, saveArticle } from "@/lib/storage";
 import {
-  getMandatoryLabelForType,
   normalizeBloggerLabels,
   regenerateArticleSchema,
+  resolveBloggerLabelRequirements,
+  resolveNewsCategory,
 } from "@/lib/validation";
 
 export const maxDuration = 60;
@@ -53,8 +54,9 @@ export async function POST(request: NextRequest, { params }: ParamsContext) {
       ? parsed.data.additionalInstructions
       : existing.additionalInstructions;
 
-  const isNews = existing.contentType === "ai-news";
-  const mandatoryLabel = getMandatoryLabelForType(existing.contentType);
+  const resolvedCategory = resolveNewsCategory(existing);
+  const isNews = resolvedCategory !== null;
+  const labelReqs = resolveBloggerLabelRequirements(existing);
 
   try {
     const research = existing.researchSummary
@@ -65,6 +67,8 @@ export async function POST(request: NextRequest, { params }: ParamsContext) {
       : isNews
         ? await researchAINews({
             headline: existing.toolName,
+            newsCategory: resolvedCategory,
+            newsSubcategory: existing.newsSubcategory,
             sourceUrl: existing.sourceUrl,
             newsDate: existing.newsDate,
             additionalInstructions: instructions,
@@ -74,6 +78,8 @@ export async function POST(request: NextRequest, { params }: ParamsContext) {
     const generated = isNews
       ? await generateNewsArticleAndSeo({
           headline: existing.toolName,
+          newsCategory: resolvedCategory,
+          newsSubcategory: existing.newsSubcategory,
           youtubeUrl: existing.youtubeUrl,
           additionalInstructions: instructions,
           researchBrief: research.researchBrief,
@@ -89,7 +95,11 @@ export async function POST(request: NextRequest, { params }: ParamsContext) {
 
     const normalizedSeo = {
       ...generated.seo,
-      labels: normalizeBloggerLabels(generated.seo.labels, mandatoryLabel),
+      labels: normalizeBloggerLabels(
+        generated.seo.labels,
+        labelReqs.primaryLabel,
+        labelReqs.requiredLabels
+      ),
     };
 
     const cleanBodyHtml = ensureYouTubeSectionInBody(

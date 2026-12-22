@@ -5,9 +5,9 @@ import { generateBlueskyPostText } from "@/lib/gemini";
 import { buildBloggerArticleHtml } from "@/lib/html-builder";
 import { getArticle, saveArticle } from "@/lib/storage";
 import {
-  getMandatoryLabelForType,
   normalizeBloggerLabels,
   publishArticleSchema,
+  resolveBloggerLabelRequirements,
 } from "@/lib/validation";
 
 export const maxDuration = 60;
@@ -42,10 +42,11 @@ export async function POST(request: NextRequest, { params }: ParamsContext) {
   }
 
   const isDraft = parsed.data.mode === "draft";
-  const mandatoryLabel = getMandatoryLabelForType(existing.contentType);
+  const labelReqs = resolveBloggerLabelRequirements(existing);
   const normalizedLabels = normalizeBloggerLabels(
     existing.seo.labels,
-    mandatoryLabel
+    labelReqs.primaryLabel,
+    labelReqs.requiredLabels
   );
   const finalHtml = buildBloggerArticleHtml({
     bodyHtml: existing.bodyHtml,
@@ -60,7 +61,8 @@ export async function POST(request: NextRequest, { params }: ParamsContext) {
       title: existing.seo.seoTitle,
       content: finalHtml,
       labels: normalizedLabels,
-      mandatoryLabel,
+      mandatoryLabel: labelReqs.primaryLabel,
+      requiredLabels: labelReqs.requiredLabels,
       isDraft,
       existingPostId: existing.bloggerPostId,
       wasPreviouslyDraft: existing.status === "blogger_draft",

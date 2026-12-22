@@ -130,6 +130,7 @@ export interface PublishBloggerParams {
   content: string;
   labels: string[];
   mandatoryLabel?: string;
+  requiredLabels?: string[];
   isDraft: boolean;
   existingPostId?: string;
   wasPreviouslyDraft?: boolean;
@@ -188,7 +189,8 @@ export async function publishPostToBlogger(
   const { blogger, blogId } = await getAuthenticatedBloggerClient();
   const normalizedLabels = normalizeBloggerLabels(
     params.labels,
-    params.mandatoryLabel
+    params.mandatoryLabel,
+    params.requiredLabels ?? []
   );
 
   if (params.existingPostId) {

@@ -5,9 +5,11 @@ import { useRouter } from "next/navigation";
 import {
   GENERATION_STAGES,
   type ApiKeysConfigPublic,
+  type ArticleContentType,
   type ArticleRecord,
   type BlueskyAccountPublic,
   type GenerationStageId,
+  type NewsCategory,
   type StreamProgressEvent,
   type StudioView,
   type SystemStatus,
@@ -15,10 +17,7 @@ import {
 import { AccountsPanel } from "./AccountsPanel";
 import { ApiKeysPanel } from "./ApiKeysPanel";
 import { AINewsGeneratorPanel } from "./AINewsGeneratorPanel";
-import {
-  ArticleGeneratorForm,
-  type DuplicateMatch,
-} from "./ArticleGeneratorForm";
+import { type DuplicateMatch } from "./ArticleGeneratorForm";
 import { ArticleHistory } from "./ArticleHistory";
 import { ArticlePreviewPanel } from "./ArticlePreviewPanel";
 import { GenerationProgress } from "./GenerationProgress";
@@ -33,29 +32,21 @@ interface DashboardClientProps {
   initialApiConfig: ApiKeysConfigPublic;
 }
 
-type GenerateRequest =
-  | {
-      mode: "ai-tools";
-      payload: {
-        toolName: string;
-        youtubeUrl: string;
-        additionalInstructions: string;
-        allowDuplicate: boolean;
-      };
-    }
-  | {
-      mode: "ai-news";
-      payload: {
-        headline: string;
-        sourceUrl: string;
-        sourceName?: string;
-        sourceSummary?: string;
-        newsDate: string;
-        youtubeUrl: string;
-        additionalInstructions: string;
-        allowDuplicate: boolean;
-      };
-    };
+type GenerateRequest = {
+  mode: "news-hub";
+  payload: {
+    newsCategory: NewsCategory;
+    newsSubcategory: string;
+    headline: string;
+    sourceUrl: string;
+    sourceName?: string;
+    sourceSummary?: string;
+    newsDate: string;
+    youtubeUrl: string;
+    additionalInstructions: string;
+    allowDuplicate: boolean;
+  };
+};
 
 export function DashboardClient({
   initialStatus,
@@ -74,9 +65,9 @@ export function DashboardClient({
   const [selectedArticleId, setSelectedArticleId] = useState<string | null>(
     initialArticles[0]?.id ?? null
   );
-  const [studioMode, setStudioMode] = useState<StudioView>("ai-tools");
+  const [studioMode, setStudioMode] = useState<StudioView>("news-hub");
   const [historyCategoryFilter, setHistoryCategoryFilter] = useState<
-    "all" | "ai-tools" | "ai-news"
+    "all" | ArticleContentType
   >("all");
   const [setupOpen, setSetupOpen] = useState(false);
   const mainScrollRef = useRef<HTMLElement | null>(null);
@@ -114,17 +105,18 @@ export function DashboardClient({
     setGenerationError("");
     setGenerationWarning("");
     setProgressMessage(
-      req.mode === "ai-news"
-        ? "Starting AI News research & writing pipeline..."
-        : "Starting AI Tools article pipeline..."
+      req.payload.newsCategory === "financial-news"
+        ? "Starting Financial News research & writing pipeline..."
+        : req.payload.newsCategory === "usa-uk-news"
+          ? "Starting USA / UK News research & writing pipeline..."
+          : "Starting AI News research & writing pipeline..."
     );
     setActiveStage("researching");
     setCompletedStages([]);
     setIsGenerating(true);
     scrollLeftPanelToTop();
 
-    const endpoint =
-      req.mode === "ai-news" ? "/api/news/generate" : "/api/articles/generate";
+    const endpoint = "/api/news/generate";
 
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 110_000);
@@ -250,16 +242,9 @@ export function DashboardClient({
     }
   }
 
-  async function handleGenerateTool(payload: {
-    toolName: string;
-    youtubeUrl: string;
-    additionalInstructions: string;
-    allowDuplicate: boolean;
-  }) {
-    await runGenerationStream({ mode: "ai-tools", payload });
-  }
-
   async function handleGenerateNews(payload: {
+    newsCategory: NewsCategory;
+    newsSubcategory: string;
     headline: string;
     sourceUrl: string;
     sourceName?: string;
@@ -269,7 +254,7 @@ export function DashboardClient({
     additionalInstructions: string;
     allowDuplicate: boolean;
   }) {
-    await runGenerationStream({ mode: "ai-news", payload });
+    await runGenerationStream({ mode: "news-hub", payload });
   }
 
   async function handleUpdateArticle(
@@ -434,8 +419,7 @@ export function DashboardClient({
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
-  const newsArticles = articles.filter((a) => a.contentType === "ai-news");
-  const toolsCount = articles.length - newsArticles.length;
+  const newsArticles = articles.filter((a) => a.contentType !== "ai-tools");
   const coveredHeadlines = newsArticles.map((a) => a.toolName);
 
   return (
@@ -448,7 +432,6 @@ export function DashboardClient({
           setDuplicates([]);
           scrollToWorkspaceTop();
         }}
-        toolsCount={toolsCount}
         newsCount={newsArticles.length}
         blueskyConnected={Boolean(blueskyAccount)}
         totalApiCount={
@@ -512,32 +495,18 @@ export function DashboardClient({
                     }
                   />
 
-                  {studioMode === "ai-tools" ? (
-                    <ArticleGeneratorForm
-                      isGenerating={isGenerating}
-                      duplicates={duplicates}
-                      onGenerate={handleGenerateTool}
-                      onSelectExisting={(id) => {
-                        setSelectedArticleId(id);
-                        setDuplicates([]);
-                        scrollRightPanelToTop();
-                      }}
-                      onDismissDuplicates={() => setDuplicates([])}
-                    />
-                  ) : (
-                    <AINewsGeneratorPanel
-                      isGenerating={isGenerating}
-                      duplicates={duplicates}
-                      coveredHeadlines={coveredHeadlines}
-                      onGenerateNews={handleGenerateNews}
-                      onSelectExisting={(id) => {
-                        setSelectedArticleId(id);
-                        setDuplicates([]);
-                        scrollRightPanelToTop();
-                      }}
-                      onDismissDuplicates={() => setDuplicates([])}
-                    />
-                  )}
+                  <AINewsGeneratorPanel
+                    isGenerating={isGenerating}
+                    duplicates={duplicates}
+                    coveredHeadlines={coveredHeadlines}
+                    onGenerateNews={handleGenerateNews}
+                    onSelectExisting={(id) => {
+                      setSelectedArticleId(id);
+                      setDuplicates([]);
+                      scrollRightPanelToTop();
+                    }}
+                    onDismissDuplicates={() => setDuplicates([])}
+                  />
                 </div>
 
                 {/* Right Independently Scrollable Panel: Full Article Preview, SEO, Publishing & History */}

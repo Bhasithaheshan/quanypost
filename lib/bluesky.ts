@@ -234,23 +234,47 @@ async function uploadBlobBytes(
   return data.blob;
 }
 
+export function getBlueskyTagsForArticle(article: ArticleRecord): string {
+  const category = article.newsCategory ?? article.contentType;
+  if (category === "financial-news") {
+    const sub = article.newsSubcategory?.trim().toLowerCase();
+    if (sub === "cryptocurrency") return "#Crypto #Bitcoin";
+    if (sub === "forex") return "#Forex #Markets";
+    if (sub === "stock-market") return "#StockMarket #Finance";
+    return "#FinancialNews #Markets";
+  }
+  if (category === "usa-uk-news") {
+    const sub = article.newsSubcategory?.trim().toLowerCase();
+    if (sub === "uk") return "#UKNews #BreakingNews";
+    if (sub === "usa") return "#USNews #BreakingNews";
+    return "#USNews #UKNews";
+  }
+  if (category === "ai-news") {
+    return "#AINews #AI";
+  }
+  return "#AITools #AI";
+}
+
 export function buildFallbackBlueskyText(article: ArticleRecord): string {
   const url = article.bloggerUrl?.trim() || "";
-  const isNews = article.contentType === "ai-news";
-  const tags = isNews ? "#AINews #AI" : "#AITools #AI";
-  const suffix = url ? `\n\nRead full guide 👇\n${url}\n\n${tags}` : `\n\n${tags}`;
+  const category = article.newsCategory ?? article.contentType;
+  const isTool = !category || category === "ai-tools";
+  const tags = getBlueskyTagsForArticle(article);
+  const suffix = url
+    ? `\n\n${isTool ? "Read full guide" : "Read full story"} 👇\n${url}\n\n${tags}`
+    : `\n\n${tags}`;
   const suffixLen = countGraphemes(suffix);
 
   const maxHookLen = Math.max(40, BLUESKY_MAX_GRAPHEMES - suffixLen - 4);
   const rawTitle = article.seo.seoTitle.trim();
   const rawMeta = article.seo.metaDescription.trim();
 
-  let hook = isNews
-    ? `🚨 ${rawTitle}\n\n${rawMeta}`
-    : `⚡ ${rawTitle}\n\n${rawMeta}`;
+  let hook = isTool
+    ? `⚡ ${rawTitle}\n\n${rawMeta}`
+    : `🚨 ${rawTitle}\n\n${rawMeta}`;
 
   if (countGraphemes(hook) > maxHookLen) {
-    hook = `${isNews ? "🚨" : "⚡"} ${rawTitle}`;
+    hook = `${isTool ? "⚡" : "🚨"} ${rawTitle}`;
   }
   if (countGraphemes(hook) > maxHookLen) {
     hook = Array.from(hook).slice(0, maxHookLen - 1).join("") + "…";

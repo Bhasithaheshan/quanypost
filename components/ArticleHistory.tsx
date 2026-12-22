@@ -35,10 +35,14 @@ export function ArticleHistory({
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
+  const hasLegacyTools = articles.some(
+    (item) => !item.contentType || item.contentType === "ai-tools"
+  );
+
   const filtered = articles.filter((item) => {
     if (filter !== "all" && item.status !== filter) return false;
     const itemCat: ArticleContentType =
-      item.contentType === "ai-news" ? "ai-news" : "ai-tools";
+      item.newsCategory ?? item.contentType ?? "ai-tools";
     if (categoryFilter !== "all" && itemCat !== categoryFilter) return false;
     if (normalizedQuery) {
       const hay = `${item.toolName} ${item.seo.seoTitle} ${item.seo.labels.join(" ")}`.toLowerCase();
@@ -71,19 +75,21 @@ export function ArticleHistory({
               Article History
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Reopen saved drafts or inspect published AI Tools &amp; AI News articles.
+              Reopen saved drafts or inspect published AI News, Financial News &amp; USA / UK News articles.
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           {onCategoryFilterChange && (
-            <div className="inline-flex gap-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 p-1">
+            <div className="inline-flex flex-wrap gap-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 p-1">
               {(
                 [
                   ["all", "All Types"],
-                  ["ai-tools", "AI Tools"],
                   ["ai-news", "AI News"],
+                  ["financial-news", "Financial News"],
+                  ["usa-uk-news", "USA / UK News"],
+                  ...(hasLegacyTools ? ([["ai-tools", "AI Tools"]] as const) : []),
                 ] as const
               ).map(([cat, label]) => (
                 <button
@@ -154,7 +160,36 @@ export function ArticleHistory({
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {filtered.map((item) => {
                 const isSelected = selectedId === item.id;
-                const isNews = item.contentType === "ai-news";
+                const cat = item.newsCategory ?? item.contentType ?? "ai-tools";
+                const categoryPill =
+                  cat === "financial-news"
+                    ? {
+                        label: "Financial News",
+                        classes:
+                          "bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800",
+                      }
+                    : cat === "usa-uk-news"
+                      ? {
+                          label:
+                            item.newsSubcategory === "uk"
+                              ? "UK News"
+                              : item.newsSubcategory === "usa"
+                                ? "USA News"
+                                : "USA / UK News",
+                          classes:
+                            "bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800",
+                        }
+                      : cat === "ai-news"
+                        ? {
+                            label: "AI News",
+                            classes:
+                              "bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800",
+                          }
+                        : {
+                            label: "AI Tools",
+                            classes:
+                              "bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800",
+                          };
                 return (
                   <tr
                     key={item.id}
@@ -166,13 +201,9 @@ export function ArticleHistory({
                   >
                     <td data-label="Category" className="py-3.5 pr-4 whitespace-nowrap">
                       <span
-                        className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold border ${
-                          isNews
-                            ? "bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800"
-                            : "bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800"
-                        }`}
+                        className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold border ${categoryPill.classes}`}
                       >
-                        {isNews ? "AI News" : "AI Tools"}
+                        {categoryPill.label}
                       </span>
                     </td>
                     <td

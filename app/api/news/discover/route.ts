@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isCurrentRequestAuthenticated } from "@/lib/auth";
-import { discoverLatestAINews } from "@/lib/news-discovery";
+import { discoverLatestNews } from "@/lib/news-discovery";
 import { discoverNewsSchema } from "@/lib/validation";
 
 export async function POST(request: NextRequest) {
@@ -25,15 +25,21 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const result = await discoverLatestAINews(parsed.data.focusQuery);
+    const result = await discoverLatestNews({
+      focusQuery: parsed.data.focusQuery,
+      newsCategory: parsed.data.newsCategory,
+      newsSubcategory: parsed.data.newsSubcategory,
+    });
     return NextResponse.json({
       items: result.items,
       excludedCount: result.excludedCount,
+      newsCategory: parsed.data.newsCategory,
+      newsSubcategory: parsed.data.newsSubcategory,
       fetchedAt: new Date().toISOString(),
     });
   } catch (err) {
     const message =
-      err instanceof Error ? err.message : "Failed to fetch latest AI news.";
+      err instanceof Error ? err.message : "Failed to fetch latest news.";
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }

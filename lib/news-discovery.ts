@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { listRecentBloggerPosts } from "./blogger";
 import { isSimilarHeadline, listArticles } from "./storage";
-import type { NewsDiscoveryItem } from "./types";
+import type { NewsCategory, NewsDiscoveryItem } from "./types";
 
 function hashNewsId(input: string): string {
   return createHash("sha256").update(input).digest("hex").slice(0, 20);
@@ -11,9 +11,12 @@ interface FeedSource {
   name: string;
   url: string;
   kind: "rss" | "atom" | "hn";
+  newsCategory: NewsCategory;
+  newsSubcategory?: string;
+  categoryHint?: string;
 }
 
-function buildFeedSources(focusQuery: string): FeedSource[] {
+function buildAINewsSources(focusQuery: string): FeedSource[] {
   const q = focusQuery.trim()
     ? `${focusQuery.trim()} artificial intelligence`
     : "artificial intelligence OR OpenAI OR Anthropic OR Google AI OR Gemini OR LLM";
@@ -25,26 +28,36 @@ function buildFeedSources(focusQuery: string): FeedSource[] {
       name: "TechCrunch AI",
       url: "https://techcrunch.com/category/artificial-intelligence/feed/",
       kind: "rss",
+      newsCategory: "ai-news",
+      categoryHint: "AI News",
     },
     {
       name: "The Verge AI",
       url: "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml",
       kind: "atom",
+      newsCategory: "ai-news",
+      categoryHint: "AI News",
     },
     {
       name: "Wired AI",
       url: "https://www.wired.com/feed/tag/ai/latest/rss",
       kind: "rss",
+      newsCategory: "ai-news",
+      categoryHint: "AI News",
     },
     {
       name: "MIT Tech Review AI",
       url: "https://www.technologyreview.com/topic/artificial-intelligence/feed",
       kind: "rss",
+      newsCategory: "ai-news",
+      categoryHint: "AI News",
     },
     {
       name: "Google News AI",
       url: `https://news.google.com/rss/search?q=${encoded}&hl=en-US&gl=US&ceid=US:en`,
       kind: "rss",
+      newsCategory: "ai-news",
+      categoryHint: "AI News",
     },
     {
       name: "Bing News AI",
@@ -52,6 +65,8 @@ function buildFeedSources(focusQuery: string): FeedSource[] {
         focusQuery.trim() ? `${focusQuery.trim()} AI` : "artificial intelligence"
       )}&format=rss`,
       kind: "rss",
+      newsCategory: "ai-news",
+      categoryHint: "AI News",
     },
     {
       name: "Hacker News AI",
@@ -59,8 +74,271 @@ function buildFeedSources(focusQuery: string): FeedSource[] {
         focusQuery.trim() || "AI"
       )}&tags=story&hitsPerPage=15`,
       kind: "hn",
+      newsCategory: "ai-news",
+      categoryHint: "AI News",
     },
   ];
+}
+
+function buildFinancialNewsSources(
+  focusQuery: string,
+  subcategory = "all"
+): FeedSource[] {
+  const sub = subcategory.trim().toLowerCase() || "all";
+  const focus = focusQuery.trim();
+  const sources: FeedSource[] = [];
+
+  if (sub === "all" || sub === "stock-market") {
+    const stockQuery = focus
+      ? `${focus} stock market NASDAQ NYSE S&P 500`
+      : "US stock market OR NASDAQ OR S&P 500 OR Dow Jones OR Wall Street earnings";
+    sources.push(
+      {
+        name: "CNBC Markets",
+        url: "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=15839069",
+        kind: "rss",
+        newsCategory: "financial-news",
+        newsSubcategory: "stock-market",
+        categoryHint: "Stock Market",
+      },
+      {
+        name: "MarketWatch Top Stories",
+        url: "https://feeds.content.dowjones.io/public/rss/mw_topstories",
+        kind: "rss",
+        newsCategory: "financial-news",
+        newsSubcategory: "stock-market",
+        categoryHint: "Stock Market",
+      },
+      {
+        name: "Yahoo Finance",
+        url: "https://finance.yahoo.com/news/rssindex",
+        kind: "rss",
+        newsCategory: "financial-news",
+        newsSubcategory: "stock-market",
+        categoryHint: "Stock Market",
+      },
+      {
+        name: "Google News Stocks",
+        url: `https://news.google.com/rss/search?q=${encodeURIComponent(
+          `${stockQuery} when:2d`
+        )}&hl=en-US&gl=US&ceid=US:en`,
+        kind: "rss",
+        newsCategory: "financial-news",
+        newsSubcategory: "stock-market",
+        categoryHint: "Stock Market",
+      }
+    );
+  }
+
+  if (sub === "all" || sub === "cryptocurrency") {
+    const cryptoQuery = focus
+      ? `${focus} cryptocurrency Bitcoin Ethereum`
+      : "Bitcoin OR Ethereum OR cryptocurrency OR crypto regulation OR blockchain";
+    sources.push(
+      {
+        name: "CoinDesk",
+        url: "https://www.coindesk.com/arc/outboundfeeds/rss/",
+        kind: "rss",
+        newsCategory: "financial-news",
+        newsSubcategory: "cryptocurrency",
+        categoryHint: "Cryptocurrency",
+      },
+      {
+        name: "Cointelegraph",
+        url: "https://cointelegraph.com/rss",
+        kind: "rss",
+        newsCategory: "financial-news",
+        newsSubcategory: "cryptocurrency",
+        categoryHint: "Cryptocurrency",
+      },
+      {
+        name: "Decrypt",
+        url: "https://decrypt.co/feed",
+        kind: "rss",
+        newsCategory: "financial-news",
+        newsSubcategory: "cryptocurrency",
+        categoryHint: "Cryptocurrency",
+      },
+      {
+        name: "Google News Crypto",
+        url: `https://news.google.com/rss/search?q=${encodeURIComponent(
+          `${cryptoQuery} when:2d`
+        )}&hl=en-US&gl=US&ceid=US:en`,
+        kind: "rss",
+        newsCategory: "financial-news",
+        newsSubcategory: "cryptocurrency",
+        categoryHint: "Cryptocurrency",
+      }
+    );
+  }
+
+  if (sub === "all" || sub === "forex") {
+    const forexQuery = focus
+      ? `${focus} forex currency Federal Reserve ECB Bank of England`
+      : "forex OR USD EUR GBP JPY OR Federal Reserve interest rates OR ECB OR Bank of England inflation";
+    sources.push(
+      {
+        name: "FXStreet Forex",
+        url: "https://www.fxstreet.com/rss/news",
+        kind: "rss",
+        newsCategory: "financial-news",
+        newsSubcategory: "forex",
+        categoryHint: "Forex",
+      },
+      {
+        name: "CNBC Economy & Central Banks",
+        url: "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=20910258",
+        kind: "rss",
+        newsCategory: "financial-news",
+        newsSubcategory: "forex",
+        categoryHint: "Forex",
+      },
+      {
+        name: "Google News Forex & Rates",
+        url: `https://news.google.com/rss/search?q=${encodeURIComponent(
+          `${forexQuery} when:2d`
+        )}&hl=en-US&gl=US&ceid=US:en`,
+        kind: "rss",
+        newsCategory: "financial-news",
+        newsSubcategory: "forex",
+        categoryHint: "Forex",
+      }
+    );
+  }
+
+  sources.push({
+    name: "Bing Finance News",
+    url: `https://www.bing.com/news/search?q=${encodeURIComponent(
+      focus ||
+        (sub === "cryptocurrency"
+          ? "Bitcoin Ethereum crypto market"
+          : sub === "forex"
+            ? "forex USD EUR GBP Federal Reserve"
+            : "stock market financial news")
+    )}&format=rss`,
+    kind: "rss",
+    newsCategory: "financial-news",
+    newsSubcategory: sub,
+    categoryHint:
+      sub === "cryptocurrency"
+        ? "Cryptocurrency"
+        : sub === "forex"
+          ? "Forex"
+          : sub === "stock-market"
+            ? "Stock Market"
+            : "Financial News",
+  });
+
+  return sources;
+}
+
+function buildUsaUkNewsSources(
+  focusQuery: string,
+  subcategory = "both"
+): FeedSource[] {
+  const region = subcategory.trim().toLowerCase() || "both";
+  const focus = focusQuery.trim();
+  const sources: FeedSource[] = [];
+
+  if (region === "both" || region === "usa") {
+    const usQuery = focus
+      ? `${focus} United States national news`
+      : "United States breaking national news OR White House OR Congress OR Supreme Court OR US economy";
+    sources.push(
+      {
+        name: "NPR National News",
+        url: "https://feeds.npr.org/1003/rss.xml",
+        kind: "rss",
+        newsCategory: "usa-uk-news",
+        newsSubcategory: region === "both" ? "both" : "usa",
+        categoryHint: "USA News",
+      },
+      {
+        name: "NYTimes US News",
+        url: "https://rss.nytimes.com/services/xml/rss/nyt/US.xml",
+        kind: "rss",
+        newsCategory: "usa-uk-news",
+        newsSubcategory: region === "both" ? "both" : "usa",
+        categoryHint: "USA News",
+      },
+      {
+        name: "CBS News US",
+        url: "https://www.cbsnews.com/latest/rss/us",
+        kind: "rss",
+        newsCategory: "usa-uk-news",
+        newsSubcategory: region === "both" ? "both" : "usa",
+        categoryHint: "USA News",
+      },
+      {
+        name: "Google News USA",
+        url: `https://news.google.com/rss/search?q=${encodeURIComponent(
+          `${usQuery} when:2d`
+        )}&hl=en-US&gl=US&ceid=US:en`,
+        kind: "rss",
+        newsCategory: "usa-uk-news",
+        newsSubcategory: region === "both" ? "both" : "usa",
+        categoryHint: "USA News",
+      }
+    );
+  }
+
+  if (region === "both" || region === "uk") {
+    const ukQuery = focus
+      ? `${focus} UK United Kingdom news`
+      : "UK breaking news OR Westminster OR Downing Street OR Bank of England OR British economy";
+    sources.push(
+      {
+        name: "BBC News UK",
+        url: "https://feeds.bbci.co.uk/news/uk/rss.xml",
+        kind: "rss",
+        newsCategory: "usa-uk-news",
+        newsSubcategory: region === "both" ? "both" : "uk",
+        categoryHint: "UK News",
+      },
+      {
+        name: "The Guardian UK",
+        url: "https://www.theguardian.com/uk-news/rss",
+        kind: "rss",
+        newsCategory: "usa-uk-news",
+        newsSubcategory: region === "both" ? "both" : "uk",
+        categoryHint: "UK News",
+      },
+      {
+        name: "Sky News UK",
+        url: "https://feeds.skynews.com/feeds/rss/uk.xml",
+        kind: "rss",
+        newsCategory: "usa-uk-news",
+        newsSubcategory: region === "both" ? "both" : "uk",
+        categoryHint: "UK News",
+      },
+      {
+        name: "Google News UK",
+        url: `https://news.google.com/rss/search?q=${encodeURIComponent(
+          `${ukQuery} when:2d`
+        )}&hl=en-GB&gl=GB&ceid=GB:en`,
+        kind: "rss",
+        newsCategory: "usa-uk-news",
+        newsSubcategory: region === "both" ? "both" : "uk",
+        categoryHint: "UK News",
+      }
+    );
+  }
+
+  return sources;
+}
+
+function buildFeedSources(params: {
+  focusQuery: string;
+  newsCategory: NewsCategory;
+  newsSubcategory: string;
+}): FeedSource[] {
+  if (params.newsCategory === "financial-news") {
+    return buildFinancialNewsSources(params.focusQuery, params.newsSubcategory);
+  }
+  if (params.newsCategory === "usa-uk-news") {
+    return buildUsaUkNewsSources(params.focusQuery, params.newsSubcategory);
+  }
+  return buildAINewsSources(params.focusQuery);
 }
 
 function decodeXmlEntities(str: string): string {
@@ -102,12 +380,21 @@ function extractAtomLink(block: string): string {
 
 function parseRssOrAtom(
   xml: string,
-  defaultSource: string,
-  kind: "rss" | "atom"
+  source: FeedSource
 ): NewsDiscoveryItem[] {
   const items: NewsDiscoveryItem[] = [];
   const itemRegex =
-    kind === "atom" ? /<entry\b[^>]*>([\s\S]*?)<\/entry>/gi : /<item\b[^>]*>([\s\S]*?)<\/item>/gi;
+    source.kind === "atom"
+      ? /<entry\b[^>]*>([\s\S]*?)<\/entry>/gi
+      : /<item\b[^>]*>([\s\S]*?)<\/item>/gi;
+
+  const fallbackTopicLabel =
+    source.categoryHint ||
+    (source.newsCategory === "financial-news"
+      ? "financial market"
+      : source.newsCategory === "usa-uk-news"
+        ? "national news"
+        : "AI");
 
   let match: RegExpExecArray | null;
   while ((match = itemRegex.exec(xml)) !== null) {
@@ -116,7 +403,7 @@ function parseRssOrAtom(
     if (!rawTitle) continue;
 
     const link =
-      kind === "atom"
+      source.kind === "atom"
         ? extractAtomLink(block)
         : stripTags(extractTag(block, "link"));
     if (!link || !link.startsWith("http")) continue;
@@ -136,7 +423,7 @@ function parseRssOrAtom(
       extractTag(block, "content");
     const summary = stripTags(descRaw).slice(0, 320);
 
-    let sourceName = defaultSource;
+    let sourceName = source.name;
     let headline = rawTitle;
     const sourceTag = stripTags(extractTag(block, "source"));
     if (sourceTag) {
@@ -153,7 +440,11 @@ function parseRssOrAtom(
       sourceName,
       url: link,
       publishedAt,
-      summary: summary || `Latest AI development covered by ${sourceName}.`,
+      summary:
+        summary || `Latest ${fallbackTopicLabel} report covered by ${sourceName}.`,
+      categoryHint: source.categoryHint,
+      newsCategory: source.newsCategory,
+      newsSubcategory: source.newsSubcategory,
     });
   }
 
@@ -166,9 +457,10 @@ async function fetchSingleFeed(source: FeedSource): Promise<NewsDiscoveryItem[]>
       headers: {
         "User-Agent":
           "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
-        Accept: "application/rss+xml, application/atom+xml, application/json, text/xml, application/xml",
+        Accept:
+          "application/rss+xml, application/atom+xml, application/json, text/xml, application/xml",
       },
-      signal: AbortSignal.timeout(10000),
+      signal: AbortSignal.timeout(9000),
       cache: "no-store",
     });
     if (!res.ok) return [];
@@ -192,24 +484,38 @@ async function fetchSingleFeed(source: FeedSource): Promise<NewsDiscoveryItem[]>
           url: h.url!,
           publishedAt: h.created_at ?? new Date().toISOString(),
           summary: `Trending AI tech discussion (${h.points ?? 0} upvotes on Hacker News).`,
+          categoryHint: source.categoryHint,
+          newsCategory: source.newsCategory,
+          newsSubcategory: source.newsSubcategory,
         }));
     }
 
     const xml = await res.text();
-    return parseRssOrAtom(xml, source.name, source.kind);
+    return parseRssOrAtom(xml, source);
   } catch {
     return [];
   }
 }
 
 /**
- * Fetches live AI news from the last 72 hours across major outlets and
- * removes any story already drafted/published locally or on AI & Beyond Blogger.
+ * Fetches live breaking news from the last 72 hours across the selected News Hub
+ * category (AI News, Financial News, or USA / UK News) and removes stories already
+ * drafted locally or published on Blogger.
  */
-export async function discoverLatestAINews(
-  focusQuery = ""
-): Promise<{ items: NewsDiscoveryItem[]; excludedCount: number }> {
-  const sources = buildFeedSources(focusQuery);
+export async function discoverLatestNews(params?: {
+  focusQuery?: string;
+  newsCategory?: NewsCategory;
+  newsSubcategory?: string;
+}): Promise<{ items: NewsDiscoveryItem[]; excludedCount: number }> {
+  const focusQuery = params?.focusQuery ?? "";
+  const newsCategory: NewsCategory = params?.newsCategory ?? "ai-news";
+  const newsSubcategory = params?.newsSubcategory ?? "";
+
+  const sources = buildFeedSources({
+    focusQuery,
+    newsCategory,
+    newsSubcategory,
+  });
 
   const [feedResults, localArticles, bloggerPosts] = await Promise.all([
     Promise.all(sources.map(fetchSingleFeed)),
@@ -223,8 +529,18 @@ export async function discoverLatestAINews(
     return Number.isNaN(ts) || ts >= cutoffMs;
   });
 
+  const normalizedFocus = focusQuery.trim().toLowerCase();
+  const focusFiltered = normalizedFocus
+    ? allRaw.filter((item) => {
+        const hay = `${item.headline} ${item.summary} ${item.sourceName}`.toLowerCase();
+        return hay.includes(normalizedFocus);
+      })
+    : allRaw;
+
+  const candidatePool = focusFiltered.length >= 4 ? focusFiltered : allRaw;
+
   // Sort newest first
-  allRaw.sort(
+  candidatePool.sort(
     (a, b) =>
       new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime()
   );
@@ -250,7 +566,7 @@ export async function discoverLatestAINews(
   const deduped: NewsDiscoveryItem[] = [];
   let excludedCount = 0;
 
-  for (const item of allRaw) {
+  for (const item of candidatePool) {
     const normUrl = item.url.trim().replace(/\/+$/, "").toLowerCase();
 
     // Skip if already published/drafted locally or on Blogger
@@ -275,6 +591,12 @@ export async function discoverLatestAINews(
   }
 
   return { items: deduped, excludedCount };
+}
+
+export async function discoverLatestAINews(
+  focusQuery = ""
+): Promise<{ items: NewsDiscoveryItem[]; excludedCount: number }> {
+  return discoverLatestNews({ focusQuery, newsCategory: "ai-news" });
 }
 
 /**
@@ -319,21 +641,14 @@ export async function fetchSourceArticleContext(
     const cleaned = html
       .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, " ")
       .replace(/<style\b[^<]*(?:(?!<\/style>)<[^<]*)*<\/style>/gi, " ")
-      .replace(/<nav\b[\s\S]*?<\/nav>/gi, " ")
-      .replace(/<footer\b[\s\S]*?<\/footer>/gi, " ");
+      .replace(/<nav\b[^<]*(?:(?!<\/nav>)<[^<]*)*<\/nav>/gi, " ")
+      .replace(/<footer\b[^<]*(?:(?!<\/footer>)<[^<]*)*<\/footer>/gi, " ");
 
-    const paragraphs: string[] = [];
-    const pRegex = /<p\b[^>]*>([\s\S]*?)<\/p>/gi;
-    let pMatch: RegExpExecArray | null;
-    while ((pMatch = pRegex.exec(cleaned)) !== null) {
-      const text = stripTags(pMatch[1]);
-      if (text.length >= 45) {
-        paragraphs.push(text);
-      }
-      if (paragraphs.join(" ").length >= 4500) break;
-    }
+    const paragraphs = [...cleaned.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gi)]
+      .map((m) => stripTags(m[1]))
+      .filter((txt) => txt.length >= 45);
 
-    const excerpt = paragraphs.join("\n\n").slice(0, 4500);
+    const excerpt = paragraphs.slice(0, 14).join("\n\n").slice(0, 4000);
     if (!excerpt && !title) return null;
 
     return { finalUrl, title, excerpt };

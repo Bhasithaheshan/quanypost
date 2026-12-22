@@ -6,8 +6,8 @@ import {
 } from "@/lib/html-builder";
 import { deleteArticle, getArticle, saveArticle } from "@/lib/storage";
 import {
-  getMandatoryLabelForType,
   normalizeBloggerLabels,
+  resolveBloggerLabelRequirements,
   updateArticleSchema,
 } from "@/lib/validation";
 
@@ -60,9 +60,11 @@ export async function PATCH(request: NextRequest, { params }: ParamsContext) {
     existing.toolName,
     existing.youtubeVideoId
   );
+  const labelReqs = resolveBloggerLabelRequirements(existing);
   const labels = normalizeBloggerLabels(
     data.labels,
-    getMandatoryLabelForType(existing.contentType)
+    labelReqs.primaryLabel,
+    labelReqs.requiredLabels
   );
 
   const featuredImageUrl =

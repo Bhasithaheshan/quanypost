@@ -18,8 +18,9 @@ import {
   Upload,
   X,
 } from "lucide-react";
+import { getBlueskyTagsForArticle } from "@/lib/bluesky";
 import type { ArticleRecord } from "@/lib/types";
-import { getMandatoryLabelForType } from "@/lib/validation";
+import { resolveBloggerLabelRequirements } from "@/lib/validation";
 import { BlueskyButterflyIcon } from "./AccountsPanel";
 
 interface ArticlePreviewPanelProps {
@@ -64,9 +65,9 @@ export function ArticlePreviewPanel(props: ArticlePreviewPanelProps) {
           Article Preview &amp; Approval Workspace
         </h2>
         <p className="text-sm text-slate-600 dark:text-slate-400 max-w-md mx-auto mt-2 leading-relaxed">
-          Generate a new AI Tools article or select a draft from Article History
-          to review the content, featured image, YouTube embed, and SEO metadata
-          before publishing to Blogger.
+          Select a category in News Hub to write a fresh story, or choose a
+          saved article from History to review its content, featured image, SEO
+          metadata, and Blogger labels before publishing.
         </p>
       </section>
     );
@@ -119,7 +120,7 @@ function ArticlePreviewWorkspace({
   const [blueskyText, setBlueskyText] = useState(() => {
     if (article.blueskyPostText) return article.blueskyPostText;
     const urlPart = article.bloggerUrl ? `\n\nRead full article 👇\n${article.bloggerUrl}` : "";
-    const tagPart = article.contentType === "ai-news" ? "\n\n#AINews #AI" : "\n\n#AITools #AI";
+    const tagPart = `\n\n${getBlueskyTagsForArticle(article)}`;
     return `${article.seo.seoTitle}${urlPart}${tagPart}`;
   });
 
@@ -299,8 +300,13 @@ function ArticlePreviewWorkspace({
   const blueskyCharCount = Array.from(blueskyText.trim()).length;
 
   const isBusy = busyAction !== null;
-  const mandatoryLabel = getMandatoryLabelForType(article.contentType);
-  const isNews = article.contentType === "ai-news";
+  const labelReqs = resolveBloggerLabelRequirements({
+    contentType: article.contentType,
+    newsCategory: article.newsCategory,
+    newsSubcategory: article.newsSubcategory,
+  });
+  const mandatoryLabel = labelReqs.primaryLabel;
+  const isNews = article.contentType !== "ai-tools";
 
   return (
     <section
@@ -317,6 +323,15 @@ function ArticlePreviewWorkspace({
                 <Tag className="h-3 w-3" aria-hidden="true" />
                 {mandatoryLabel}
               </span>
+              {labelReqs.requiredLabels.map((extra) => (
+                <span
+                  key={extra}
+                  className="inline-flex items-center gap-1 rounded-full bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 px-2.5 py-0.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300"
+                >
+                  <Tag className="h-3 w-3" aria-hidden="true" />
+                  {extra}
+                </span>
+              ))}
               <span className="text-xs text-slate-500 dark:text-slate-400">
                 {isNews ? "Story:" : "Tool:"}{" "}
                 <strong className="text-slate-700 dark:text-slate-200">

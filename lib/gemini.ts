@@ -1,13 +1,17 @@
 import { GoogleGenAI, Type } from "@google/genai";
-import type { ArticleSEO, GroundingSource } from "./types";
+import type { ArticleSEO, GroundingSource, NewsCategory } from "./types";
 import {
-  MANDATORY_NEWS_LABEL,
   normalizeBloggerLabels,
+  resolveBloggerLabelRequirements,
   slugify,
 } from "./validation";
 import { YOUTUBE_EMBED_PLACEHOLDER } from "./html-builder";
 import { fetchSourceArticleContext } from "./news-discovery";
-import { buildFallbackBlueskyText, countGraphemes } from "./bluesky";
+import {
+  buildFallbackBlueskyText,
+  countGraphemes,
+  getBlueskyTagsForArticle,
+} from "./bluesky";
 import type { ArticleRecord } from "./types";
 import { decryptSecret } from "./crypto";
 import { listStoredGeminiKeys } from "./storage";
@@ -903,14 +907,23 @@ export async function generateFeaturedImage(params: {
   toolName: string;
   imagePrompt: string;
   customPrompt?: string;
+  newsCategory?: NewsCategory;
+  newsSubcategory?: string;
 }): Promise<GeneratedImageResult> {
-  const { toolName, imagePrompt, customPrompt } = params;
+  const { toolName, imagePrompt, customPrompt, newsCategory } = params;
+
+  const styleLine =
+    newsCategory === "financial-news"
+      ? "Style: High-resolution editorial financial & markets visual journalism, dramatic studio lighting, authentic market/asset symbolism fitting the exact financial topic."
+      : newsCategory === "usa-uk-news"
+        ? "Style: High-resolution dignified editorial news illustration or photojournalistic editorial scene representing the exact reported people, institutions, or events without claiming to be an unedited newsroom photo."
+        : "Style: High-resolution modern AI & technology editorial visual journalism, crisp lighting and depth, focused directly on the announced people, companies, or product.";
 
   const fullPrompt = [
     customPrompt?.trim() ? `${customPrompt.trim()}.` : imagePrompt,
-    `Subject context: Editorial blog cover visual tailored to the AI software "${toolName}".`,
-    "Style: High-resolution modern technology editorial illustration, minimalist crisp composition, refined cobalt blue and cool slate lighting accents.",
-    "STRICT NEGATIVE CONSTRAINTS: Absolutely NO text, NO letters, NO words, NO numbers, NO UI labels, NO watermarks, NO logos, NO generic glowing brains or clichéd humanoid robots.",
+    `Exact headline / subject: "${toolName}".`,
+    styleLine,
+    "STRICT NEGATIVE CONSTRAINTS: Absolutely NO random text, NO garbled letters, NO words, NO watermarks, NO fake news chyrons, NO logos, NO unrelated generic glowing brains.",
   ].join(" ");
 
   let response;
@@ -954,12 +967,72 @@ export async function generateFeaturedImage(params: {
   );
 }
 
+function getNewsResearchConfig(
+  newsCategory: NewsCategory = "ai-news",
+  newsSubcategory = ""
+): { persona: string; checklist: string[] } {
+  if (newsCategory === "financial-news") {
+    const subLabel =
+      newsSubcategory === "cryptocurrency"
+        ? "Cryptocurrency & Blockchain Markets"
+        : newsSubcategory === "forex"
+          ? "Forex, Currencies & Central Bank Policy"
+          : newsSubcategory === "stock-market"
+            ? "Stock Markets, Equities & Corporate Earnings"
+            : "Global Financial Markets (Stocks, Crypto & Forex)";
+
+    return {
+      persona: `You are a senior financial market analyst and investigative desk researcher specializing in ${subLabel}.`,
+      checklist: [
+        "1. Key market participants, tickers, companies, cryptocurrencies, currency pairs, or central banks involved and exact reported movement/decision.",
+        "2. Concrete verified numbers (price moves, percentage changes, interest rate basis points, CPI/GDP figures, or earnings metrics) ONLY if verified in the source or live search — never guess numbers.",
+        "3. Primary catalysts & macroeconomic context (Fed, ECB, BoE decisions, SEC/regulatory filings, earnings guidance, or liquidity flows).",
+        "4. Practical market impact for retail investors, traders, and businesses in the US and UK.",
+        "5. Key risks, opposing analyst views, caveats, or upcoming scheduled catalysts.",
+      ],
+    };
+  }
+
+  if (newsCategory === "usa-uk-news") {
+    const regionLabel =
+      newsSubcategory === "uk"
+        ? "United Kingdom (Westminster, UK Economy & National Affairs)"
+        : newsSubcategory === "usa"
+          ? "United States (Washington, US National Affairs & Economy)"
+          : "United States and United Kingdom National & Transatlantic Affairs";
+
+    return {
+      persona: `You are a senior national news desk researcher covering ${regionLabel}.`,
+      checklist: [
+        "1. Exact people, government agencies, courts, leaders, or institutions involved and what officially happened or was announced.",
+        "2. Verified dates, locations, policy specifics, legislative votes, court rulings, or economic figures from reliable primary reporting.",
+        "3. Clear distinction between confirmed official facts/actions versus unverified allegations, political commentary, or developing reports.",
+        "4. Broader public, legal, economic, or international significance for readers in the US and UK.",
+        "5. Next official steps, response from key stakeholders, and open questions.",
+      ],
+    };
+  }
+
+  return {
+    persona: "You are an investigative AI technology news researcher.",
+    checklist: [
+      "1. Who is involved (companies, labs, researchers, or regulators) and exact announcement details.",
+      "2. Concrete facts, numbers, benchmarks, pricing, availability, or release timeline ONLY if verified in the source or search.",
+      "3. Technical or business context: how this compares to prior releases or competing platforms.",
+      "4. Industry impact for developers, enterprises, and everyday users in the US and UK.",
+      "5. Any caveats, limitations, or unanswered questions.",
+    ],
+  };
+}
+
 /**
- * Step 1 (AI News): Deeply research a specific breaking AI news story by
- * fetching readable context from the source URL + Gemini Search Grounding (if available).
+ * Step 1 (News Hub): Deeply research a breaking story across AI News, Financial News,
+ * or USA / UK News using source context + category-aware Gemini Search Grounding.
  */
 export async function researchAINews(params: {
   headline: string;
+  newsCategory?: NewsCategory;
+  newsSubcategory?: string;
   sourceUrl?: string;
   sourceName?: string;
   sourceSummary?: string;
@@ -968,6 +1041,8 @@ export async function researchAINews(params: {
 }): Promise<ResearchResult> {
   const {
     headline,
+    newsCategory = "ai-news",
+    newsSubcategory = "",
     sourceUrl,
     sourceName,
     sourceSummary,
@@ -979,7 +1054,10 @@ export async function researchAINews(params: {
     ? await fetchSourceArticleContext(sourceUrl)
     : null;
 
+  const researchCfg = getNewsResearchConfig(newsCategory, newsSubcategory);
+
   const contextLines = [
+    `News Category: ${newsCategory}${newsSubcategory ? ` (${newsSubcategory})` : ""}`,
     `News Headline / Story: "${headline}"`,
     sourceName ? `Reported Outlet: ${sourceName}` : "",
     newsDate ? `Reported Date: ${newsDate}` : `Current Date: ${new Date().toISOString().slice(0, 10)}`,
@@ -996,21 +1074,18 @@ export async function researchAINews(params: {
     .join("\n");
 
   const prompt = [
-    "You are an investigative AI technology news researcher.",
-    "Analyze and research this breaking AI news story thoroughly:",
+    researchCfg.persona,
+    "Analyze and research this breaking news story thoroughly using recent, authoritative facts:",
     contextLines,
     "",
     "Produce a strictly factual, journalist-grade research dossier covering:",
-    "1. Who is involved (companies, labs, researchers, or regulators) and exact announcement details.",
-    "2. Concrete facts, numbers, benchmarks, pricing, availability, or release timeline ONLY if verified in the source or search.",
-    "3. Technical or business context: how this compares to prior releases or competing platforms.",
-    "4. Industry impact for developers, enterprises, and everyday users in the US and UK.",
-    "5. Any caveats, limitations, or unanswered questions.",
+    ...researchCfg.checklist,
     "",
     "CRITICAL RULES:",
-    "- Keep the research dossier concise and factual (200-280 words, crisp bullet points).",
-    "- NEVER fabricate quotes, stats, benchmarks, dates, or URLs.",
-    "- If the excerpt only covers part of the story, stick strictly to verifiable facts and context.",
+    "- Keep the research dossier concise and factual (220-300 words, crisp bullet points).",
+    "- NEVER fabricate quotes, stats, prices, benchmarks, dates, or URLs.",
+    "- Clearly separate verified facts from allegations, analyst speculation, or unconfirmed reports.",
+    "- Prioritize recent developments — never present old news as newly breaking.",
   ].join("\n");
 
   let response;
@@ -1107,19 +1182,116 @@ export async function researchAINews(params: {
   return { researchBrief, sources };
 }
 
+function getNewsEditorialConfig(
+  newsCategory: NewsCategory = "ai-news",
+  newsSubcategory = ""
+): {
+  systemPersona: string;
+  sectionGuidance: string[];
+  labelGuidance: string;
+  imagePromptGuidance: string;
+} {
+  if (newsCategory === "financial-news") {
+    const subHint =
+      newsSubcategory === "cryptocurrency"
+        ? "include 'Cryptocurrency' and relevant asset tags (e.g. 'Bitcoin', 'Ethereum', 'Blockchain')"
+        : newsSubcategory === "forex"
+          ? "include 'Forex' and relevant macro/currency tags (e.g. 'Federal Reserve', 'Central Banks', 'Currency Markets')"
+          : newsSubcategory === "stock-market"
+            ? "include 'Stock Market' and relevant equity tags (e.g. 'NASDAQ', 'S&P 500', 'Earnings')"
+            : "include relevant tags such as 'Stock Market', 'Cryptocurrency', 'Forex', or 'Markets'";
+
+    return {
+      systemPersona:
+        "You are a senior financial and markets editor at 'Quant Post', writing clear, authoritative market journalism (similar to Bloomberg, Reuters Markets, or Financial Times) for US and UK readers.",
+      sectionGuidance: [
+        "  * Key Market Takeaways (concise bullet summary of the move, catalyst, and affected assets)",
+        "  * What Happened: Market Move & Core Details (verified figures and official statements only)",
+        "  * Key Drivers Behind the Move (earnings, regulation, macro data, or central bank policy)",
+        "  * Why This Matters for Investors & Global Markets",
+        "  * What to Watch Next / Risks Ahead",
+      ],
+      labelGuidance: `- labels: MUST include exact 'Financial News' first, plus 2 to 4 tightly relevant Blogger labels (${subHint}). Never replace 'Financial News'.`,
+      imagePromptGuidance:
+        "- imagePrompt: Write a concrete, story-specific 16:9 editorial visual description depicting the EXACT asset, institution, or public figure in this headline (for example: if Bitcoin, a realistic studio close-up of a metallic Bitcoin hardware medallion over an atmospheric financial trading screen glow; if NVIDIA/Apple earnings, sleek semiconductor/hardware and Wall Street trading floor bokeh; if Fed/BoE/Forex, neoclassical central bank facade or crisp dollar/pound/euro currency symbols in dramatic editorial lighting). STRICTLY zero readable text overlays, zero gibberish chart numbers, zero watermarks.",
+    };
+  }
+
+  if (newsCategory === "usa-uk-news") {
+    const sub = newsSubcategory.trim().toLowerCase();
+    const languageTone =
+      sub === "uk"
+        ? "British English (appropriate for UK readers, similar to BBC News / Financial Times / The Guardian)"
+        : "clear authoritative American/international journalism English (similar to Associated Press / Reuters / NPR)";
+
+    const labelSpec =
+      sub === "uk"
+        ? "MUST include exact 'UK News' first, plus 2 to 4 relevant tags (e.g., 'Westminster', 'UK Economy', 'Breaking News', 'Policy')."
+        : sub === "usa"
+          ? "MUST include exact 'USA News' first, plus 2 to 4 relevant tags (e.g., 'Washington', 'US Economy', 'Breaking News', 'Policy')."
+          : "MUST include exact 'USA News' first AND 'UK News' as an additional label, plus 1 to 3 relevant tags (e.g., 'World News', 'Breaking News', 'Transatlantic').";
+
+    return {
+      systemPersona: `You are a senior national affairs editor at 'Quant Post', writing accurate, balanced breaking news journalism in ${languageTone}. Distinguish verified facts from allegations or developing claims.`,
+      sectionGuidance: [
+        "  * Key Facts at a Glance (bullet summary clearly distinguishing confirmed developments from developing claims)",
+        "  * What Happened & Timeline of Events",
+        "  * Official Statements & Political/Public Response",
+        "  * Why This Matters: National & Transatlantic Impact",
+        "  * What Happens Next",
+      ],
+      labelGuidance: `- labels: ${labelSpec} Never drop 'USA News' or 'UK News'.`,
+      imagePromptGuidance:
+        "- imagePrompt: Write a specific, dignified 16:9 editorial news visual directly depicting the actual person, institution, city, or event reported (for example: if Donald Trump or Keir Starmer is the central subject, depict a recognizable editorial portrait/podium scene of that public figure with authentic press lighting; if Congress/White House/Westminster/Supreme Court, depict that iconic civic building and atmosphere). Use realistic editorial illustration/photojournalistic art aesthetics without fabricating deceptive fake news-camera overlays, watermarks, or garbled text.",
+    };
+  }
+
+  return {
+    systemPersona:
+      "You are a senior AI news editor at 'Quant Post', writing breaking technology journalism for US and UK readers (similar to The Verge, Ars Technica, or MIT Technology Review).",
+    sectionGuidance: [
+      "  * Key Highlights (bullet summary / Key Takeaways box via <ul> or <blockquote>)",
+      "  * What Happened & Core Details",
+      "  * Why This Matters for the AI Industry (and Users/Developers)",
+      "  * How It Compares / Availability & Access (only verified facts)",
+      "  * What Happens Next / Bottom Line",
+    ],
+    labelGuidance:
+      "- labels: MUST include exact 'AI News' first, plus 2 to 4 tightly relevant Blogger labels (e.g., 'Artificial Intelligence', 'OpenAI', 'Google AI', 'AI Models', 'AI Agents', 'AI Policy', 'Technology'). Never replace 'AI News'.",
+    imagePromptGuidance:
+      "- imagePrompt: Write a concrete, story-specific 16:9 editorial art prompt tailored to the EXACT people, companies, and announcement in this story (for example: if Sam Altman and OpenAI, depict Sam Altman in a clean modern glass research keynote studio; if robotics or chips, depict realistic precision robotics or silicon wafers in dramatic studio lighting). Strictly NO generic floating glowing brains, NO garbled text, NO fake logos, NO watermarks.",
+  };
+}
+
 /**
- * Steps 2 & 3 (AI News): Write a compelling, reader-hooked US/UK journalism article
- * for the breaking AI news story + SEO metadata + "AI News" Blogger labels.
+ * Steps 2 & 3 (News Hub): Write a compelling, reader-hooked US/UK journalism article
+ * tailored to AI News, Financial News, or USA / UK News + SEO metadata + mandatory labels.
  */
 export async function generateNewsArticleAndSeo(params: {
   headline: string;
+  newsCategory?: NewsCategory;
+  newsSubcategory?: string;
   youtubeUrl?: string;
   additionalInstructions: string;
   researchBrief: string;
   sources: GroundingSource[];
 }): Promise<GeneratedArticleData> {
-  const { headline, youtubeUrl, additionalInstructions, researchBrief, sources } =
-    params;
+  const {
+    headline,
+    newsCategory = "ai-news",
+    newsSubcategory = "",
+    youtubeUrl,
+    additionalInstructions,
+    researchBrief,
+    sources,
+  } = params;
+
+  const editorialCfg = getNewsEditorialConfig(newsCategory, newsSubcategory);
+  const labelReqs = resolveBloggerLabelRequirements({
+    contentType: newsCategory,
+    newsCategory,
+    newsSubcategory,
+  });
 
   const sourceList =
     sources.length > 0
@@ -1127,19 +1299,27 @@ export async function generateNewsArticleAndSeo(params: {
       : "Cite only verified organization names without inventing URLs.";
 
   const systemInstruction = [
-    "You are a senior AI news editor at 'Quant Post', writing breaking technology journalism for US and UK readers.",
-    "Your goal is to make readers immediately hooked from the first sentence and keep them reading to the end — clear, sharp, insightful, journalistic English (like The Verge, Ars Technica, or MIT Technology Review).",
+    editorialCfg.systemPersona,
+    "Your goal is to hook readers immediately from the first sentence and deliver crisp, original, trustworthy reporting.",
     "STRICT INTEGRITY RULES:",
     "- Report ONLY verified facts from the research dossier and sources.",
-    "- NEVER invent statistics, benchmarks, quotes, release dates, or prices.",
+    "- Clearly separate verified facts from allegations, analyst opinions, or developing reports.",
+    "- NEVER invent statistics, stock/crypto prices, benchmarks, quotes, release dates, or prices.",
     "- NEVER use robotic clichés ('In today's rapidly evolving world', 'delve into', 'game-changer', 'revolutionize').",
-    "- Avoid keyword stuffing; write for human curiosity and clarity.",
+    "- Avoid keyword stuffing; write for human clarity and editorial authority.",
   ].join("\n");
 
   const hasVideo = Boolean(youtubeUrl?.trim());
+  const sectionsWithVideo = hasVideo
+    ? [
+        ...editorialCfg.sectionGuidance.slice(0, -1),
+        `  * Related Video Coverage (must include ${YOUTUBE_EMBED_PLACEHOLDER})`,
+        editorialCfg.sectionGuidance[editorialCfg.sectionGuidance.length - 1],
+      ]
+    : editorialCfg.sectionGuidance;
 
   const prompt = [
-    `Write a high-impact, reader-friendly breaking AI news article and SEO package about: "${headline}".`,
+    `Write a high-impact, original breaking news article and SEO package about: "${headline}".`,
     hasVideo
       ? `Optional YouTube Video to embed: ${youtubeUrl} (place the exact token ${YOUTUBE_EMBED_PLACEHOLDER} inside a short video section)`
       : "No YouTube video provided — do NOT include any video embed placeholder or fake video section.",
@@ -1156,16 +1336,9 @@ export async function generateNewsArticleAndSeo(params: {
     "ARTICLE STRUCTURE & HTML REQUIREMENTS:",
     "- Format `bodyHtml` using clean, semantic HTML tags ONLY: <h2>, <h3>, <p>, <ul>, <ol>, <li>, <strong>, <em>, <blockquote>, <table>/<thead>/<tbody>/<tr>/<th>/<td>, and <a href=\"...\" target=\"_blank\" rel=\"noopener noreferrer\">.",
     "- Do NOT include <html>, <head>, <body>, <article>, <h1>, <script>, <style>, or <iframe> tags inside `bodyHtml`.",
-    "- Open with a crisp, punchy 2-paragraph lead (no generic throat-clearing) explaining what just happened and why readers should care right now.",
+    "- Open with a crisp, punchy 2-paragraph lead (no generic throat-clearing) explaining what happened and why readers should care right now.",
     "- Organize the body with scannable editorial sections such as:",
-    "  * Key Highlights (bullet summary / Key Takeaways box via <ul> or <blockquote>)",
-    "  * What Happened & Core Details",
-    "  * Why This Matters for the AI Industry (and Users/Developers)",
-    "  * How It Compares / Availability & Access (only verified facts)",
-    hasVideo
-      ? `  * Related Video Coverage (must include ${YOUTUBE_EMBED_PLACEHOLDER})`
-      : "",
-    "  * What Happens Next / Bottom Line",
+    ...sectionsWithVideo,
     "- Include 1 to 3 contextual external links to verified sources above using <a href=\"...\" target=\"_blank\" rel=\"noopener noreferrer\">.",
     "",
     "SEO & LABEL REQUIREMENTS:",
@@ -1174,9 +1347,9 @@ export async function generateNewsArticleAndSeo(params: {
     "- urlSlug: Clean lowercase hyphenated slug.",
     "- primaryKeyword: Natural search topic.",
     "- secondaryKeywords: 4 to 7 relevant search terms.",
-    "- labels: MUST include 'AI news' (exact lowercase 'n') plus 2 to 4 tightly relevant Blogger labels (e.g., 'OpenAI', 'Google AI', 'AI Models', 'AI Agents', 'AI Policy', 'Tech Updates'). Never add unrelated labels.",
-    "- imageAltText: Descriptive alt text for the 16:9 news cover image.",
-    "- imagePrompt: High-impact editorial news illustration prompt tailored to this exact story — sleek modern tech journalism art, cobalt blue and crisp slate tones, ZERO text, ZERO letters, ZERO words, ZERO watermarks, ZERO logos.",
+    editorialCfg.labelGuidance,
+    "- imageAltText: Descriptive alt text reflecting the actual subject of the 16:9 featured cover image.",
+    editorialCfg.imagePromptGuidance,
     "- internalLinkSuggestions: 2 to 3 internal link ideas for Quant Post.",
   ]
     .filter(Boolean)
@@ -1264,13 +1437,21 @@ export async function generateNewsArticleAndSeo(params: {
   const rawLabels = Array.isArray(parsed.labels)
     ? parsed.labels.map((l) => String(l).trim()).filter(Boolean)
     : [];
-  const labels = normalizeBloggerLabels(rawLabels, MANDATORY_NEWS_LABEL);
+  const labels = normalizeBloggerLabels(
+    rawLabels,
+    labelReqs.primaryLabel,
+    labelReqs.requiredLabels
+  );
   const imageAltText = String(
     parsed.imageAltText || `Editorial cover visual for ${seoTitle}`
   ).trim();
   const imagePrompt = String(
     parsed.imagePrompt ||
-      `Sleek modern editorial technology journalism artwork representing ${seoTitle}, dramatic cobalt blue and cool slate lighting, minimalist 16:9 composition, strictly no text, no letters, no words, no watermarks`
+      (newsCategory === "financial-news"
+        ? `Editorial financial market journalism artwork representing ${seoTitle}, refined architectural lighting, authentic market symbolism, 16:9 widescreen composition`
+        : newsCategory === "usa-uk-news"
+          ? `Editorial national news illustration representing ${seoTitle}, dignified civic journalism composition, dramatic natural lighting, 16:9 widescreen framing`
+          : `Modern editorial technology visual journalism representing ${seoTitle}, crisp studio lighting, cobalt blue and slate palette, 16:9 widescreen composition`)
   ).trim();
 
   const internalLinkSuggestions = Array.isArray(parsed.internalLinkSuggestions)
@@ -1315,7 +1496,16 @@ export async function generateBlueskyPostText(
   article: ArticleRecord
 ): Promise<string> {
   const blogUrl = article.bloggerUrl?.trim() || "";
-  const isNews = article.contentType === "ai-news";
+  const category = article.newsCategory ?? article.contentType;
+  const isTool = category === "ai-tools";
+  const articleTypeLabel =
+    category === "financial-news"
+      ? "Breaking Financial & Market News"
+      : category === "usa-uk-news"
+        ? "Breaking USA & UK National News"
+        : category === "ai-news"
+          ? "Breaking AI News"
+          : "AI Tool Guide & Review";
 
   const bodyExcerpt = article.bodyHtml
     .replace(/<[^>]+>/g, " ")
@@ -1323,14 +1513,14 @@ export async function generateBlueskyPostText(
     .trim()
     .slice(0, 900);
 
-  const tags = isNews ? "#AINews #AI" : "#AITools #AI";
+  const tags = getBlueskyTagsForArticle(article);
   const urlBlock = blogUrl ? `\n\nRead more: ${blogUrl}` : "";
   const reservedLen = countGraphemes(`${urlBlock}\n${tags}`);
   const maxBodyChars = Math.max(80, 292 - reservedLen);
 
   const prompt = [
-    "Write an engaging Bluesky post to attract US AI & tech readers to click through to our full blog article.",
-    `Article Type: ${isNews ? "Breaking AI News" : "AI Tool Guide & Review"}`,
+    `Write an engaging Bluesky post to attract US & UK readers to click through to our full ${isTool ? "guide" : "news report"}.`,
+    `Article Type: ${articleTypeLabel}`,
     `Title: ${article.seo.seoTitle}`,
     `Summary: ${article.seo.metaDescription}`,
     `Excerpt: ${bodyExcerpt}`,

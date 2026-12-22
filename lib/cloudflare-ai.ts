@@ -1,5 +1,6 @@
 import { decryptSecret } from "./crypto";
 import { listStoredCloudflareAccounts } from "./storage";
+import type { NewsCategory } from "./types";
 
 export const DEFAULT_CLOUDFLARE_IMAGE_MODEL = "@cf/black-forest-labs/flux-1-schnell";
 
@@ -182,11 +183,13 @@ function buildCloudflareImagePrompt(params: {
   toolName: string;
   imagePrompt: string;
   customPrompt?: string;
+  newsCategory?: NewsCategory;
+  newsSubcategory?: string;
 }): string {
   const base = (params.customPrompt?.trim() || params.imagePrompt || "").trim();
   const cleaned = base
     .replace(
-      /\b(strictly\s+)?no\s+(text|letters|words|numbers|watermarks|logos|ui\s+labels|captions|clich[eé]s)\b[.,;:]*/gi,
+      /\b(strictly\s+)?no\s+(?:random\s+|garbled\s+)?(text|letters|words|numbers|watermarks|logos|ui\s+labels|captions|chyrons|clich[eé]s)\b[.,;:]*/gi,
       ""
     )
     .replace(/\bwithout\s+(any\s+)?(text|words|letters|watermarks|logos)\b[.,;:]*/gi, "")
@@ -195,12 +198,16 @@ function buildCloudflareImagePrompt(params: {
 
   const subject =
     cleaned ||
-    `Minimalist modern technology editorial illustration representing ${params.toolName}`;
+    `Editorial journalism visual representing the exact news event: ${params.toolName}`;
 
-  return [
-    subject,
-    "Clean modern technology editorial cover art, sleek lighting, cobalt blue and slate palette, crisp depth of field, high detail, pure visual scene.",
-  ].join(" ");
+  const categoryStyle =
+    params.newsCategory === "financial-news"
+      ? "Editorial financial & market photography style, crisp studio lighting, natural realistic textures fitting the exact stock, crypto, or forex subject, high detail, pure visual scene."
+      : params.newsCategory === "usa-uk-news"
+        ? "Dignified editorial news illustration and photojournalistic realism depicting the exact person, landmark, or policy story, balanced lighting, crisp depth of field, pure visual scene."
+        : "Modern editorial technology journalism visual, crisp realistic studio lighting, authentic representation of the exact company, leader, or innovation, high detail, pure visual scene.";
+
+  return [subject, categoryStyle].join(" ");
 }
 
 function buildModelRequestBody(model: string, prompt: string): Record<string, unknown> {
@@ -246,6 +253,8 @@ export async function generateCloudflareFeaturedImage(params: {
   toolName: string;
   imagePrompt: string;
   customPrompt?: string;
+  newsCategory?: NewsCategory;
+  newsSubcategory?: string;
   timeoutMs?: number;
 }): Promise<CloudflareImageResult> {
   const allCreds = await getAllCloudflareCredentials();

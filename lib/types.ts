@@ -1,5 +1,17 @@
-export type ArticleContentType = "ai-tools" | "ai-news";
-export type StudioView = ArticleContentType | "accounts" | "apis";
+export type NewsCategory = "ai-news" | "financial-news" | "usa-uk-news";
+export type FinancialSubcategory =
+  | "all"
+  | "stock-market"
+  | "cryptocurrency"
+  | "forex";
+export type RegionSubcategory = "both" | "usa" | "uk";
+
+export type ArticleContentType =
+  | "ai-tools"
+  | "ai-news"
+  | "financial-news"
+  | "usa-uk-news";
+export type StudioView = "news-hub" | "accounts" | "apis";
 
 export const MAX_DASHBOARD_API_KEYS = 10;
 
@@ -30,7 +42,7 @@ export const GENERATION_STAGES: GenerationStageInfo[] = [
     id: "writing",
     stepNumber: 2,
     label: "Writing Blog Article",
-    description: "Drafting an engaging, original editorial piece for US & UK readers.",
+    description: "Drafting an engaging, original news editorial for US & UK readers.",
   },
   {
     id: "seo",
@@ -97,6 +109,8 @@ export interface ArticleSEO {
 export interface ArticleRecord {
   id: string;
   contentType?: ArticleContentType;
+  newsCategory?: NewsCategory;
+  newsSubcategory?: string;
   toolName: string;
   sourceUrl?: string;
   newsDate?: string;
@@ -180,6 +194,8 @@ export interface NewsDiscoveryItem {
   publishedAt: string;
   summary: string;
   categoryHint?: string;
+  newsCategory?: NewsCategory;
+  newsSubcategory?: string;
 }
 
 export interface StreamProgressEvent {

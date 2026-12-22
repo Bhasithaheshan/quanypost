@@ -1,16 +1,73 @@
 import { z } from "zod";
-import type { ArticleContentType } from "./types";
+import type { ArticleContentType, NewsCategory } from "./types";
 import { extractYouTubeVideoId } from "./youtube";
 
 export const MANDATORY_BLOGGER_LABEL = "AI Tools";
-export const MANDATORY_NEWS_LABEL = "AI news";
+export const MANDATORY_NEWS_LABEL = "AI News";
+export const MANDATORY_FINANCIAL_LABEL = "Financial News";
+export const MANDATORY_USA_LABEL = "USA News";
+export const MANDATORY_UK_LABEL = "UK News";
+
+export const newsCategorySchema = z.enum([
+  "ai-news",
+  "financial-news",
+  "usa-uk-news",
+]);
+
+export function resolveNewsCategory(params: {
+  contentType?: ArticleContentType;
+  newsCategory?: NewsCategory;
+}): NewsCategory | null {
+  if (params.newsCategory) return params.newsCategory;
+  if (
+    params.contentType === "ai-news" ||
+    params.contentType === "financial-news" ||
+    params.contentType === "usa-uk-news"
+  ) {
+    return params.contentType;
+  }
+  return null;
+}
+
+export function resolveBloggerLabelRequirements(params: {
+  contentType?: ArticleContentType;
+  newsCategory?: NewsCategory;
+  newsSubcategory?: string;
+}): { primaryLabel: string; requiredLabels: string[] } {
+  const category = resolveNewsCategory(params);
+  if (category === "financial-news") {
+    return { primaryLabel: MANDATORY_FINANCIAL_LABEL, requiredLabels: [] };
+  }
+  if (category === "usa-uk-news") {
+    const sub = params.newsSubcategory?.trim().toLowerCase();
+    if (sub === "uk") {
+      return { primaryLabel: MANDATORY_UK_LABEL, requiredLabels: [] };
+    }
+    if (sub === "usa") {
+      return { primaryLabel: MANDATORY_USA_LABEL, requiredLabels: [] };
+    }
+    // Both USA & UK News -> Primary label: USA News, plus mandatory UK News
+    return {
+      primaryLabel: MANDATORY_USA_LABEL,
+      requiredLabels: [MANDATORY_UK_LABEL],
+    };
+  }
+  if (category === "ai-news") {
+    return { primaryLabel: MANDATORY_NEWS_LABEL, requiredLabels: [] };
+  }
+  return { primaryLabel: MANDATORY_BLOGGER_LABEL, requiredLabels: [] };
+}
 
 export function getMandatoryLabelForType(
-  contentType?: ArticleContentType
+  contentType?: ArticleContentType,
+  newsCategory?: NewsCategory,
+  newsSubcategory?: string
 ): string {
-  return contentType === "ai-news"
-    ? MANDATORY_NEWS_LABEL
-    : MANDATORY_BLOGGER_LABEL;
+  return resolveBloggerLabelRequirements({
+    contentType,
+    newsCategory,
+    newsSubcategory,
+  }).primaryLabel;
 }
 
 export const generateArticleSchema = z.object({
@@ -37,10 +94,12 @@ export const generateArticleSchema = z.object({
 });
 
 export const generateNewsSchema = z.object({
+  newsCategory: newsCategorySchema.optional().default("ai-news"),
+  newsSubcategory: z.string().trim().max(40).optional().default(""),
   headline: z
     .string()
     .trim()
-    .min(5, "Please enter the AI news headline or topic (at least 5 characters).")
+    .min(5, "Please enter the news headline or topic (at least 5 characters).")
     .max(220, "Headline must be 220 characters or fewer."),
   sourceUrl: z
     .string()
@@ -73,6 +132,8 @@ export const generateNewsSchema = z.object({
 });
 
 export const discoverNewsSchema = z.object({
+  newsCategory: newsCategorySchema.optional().default("ai-news"),
+  newsSubcategory: z.string().trim().max(40).optional().default(""),
   focusQuery: z.string().trim().max(120).optional().default(""),
 });
 
@@ -219,15 +280,28 @@ export function maskSecret(value: string, prefixLen = 6, suffixLen = 4): string 
 }
 
 /**
- * Ensures the mandatory primary label ("AI Tools" or "AI News") is always first,
- * deduplicates case-insensitively, and caps total labels to avoid over-tagging.
+ * Ensures the mandatory primary label ("AI News", "Financial News", "USA News",
+ * "UK News", or "AI Tools") is always first with exact capitalization, enforces any
+ * required secondary labels (e.g. "UK News" when covering Both USA & UK News),
+ * deduplicates case-insensitively, and preserves additional user/editorial labels.
  */
 export function normalizeBloggerLabels(
   labels: string[],
-  mandatoryLabel: string = MANDATORY_BLOGGER_LABEL
+  mandatoryLabel: string = MANDATORY_BLOGGER_LABEL,
+  requiredAdditionalLabels: string[] = [],
+  maxLabels: number = 8
 ): string[] {
   const seen = new Set<string>([mandatoryLabel.toLowerCase()]);
   const result: string[] = [mandatoryLabel];
+
+  for (const req of requiredAdditionalLabels) {
+    const cleanedReq = req.trim().replace(/,/g, "");
+    if (!cleanedReq) continue;
+    const lowerReq = cleanedReq.toLowerCase();
+    if (seen.has(lowerReq)) continue;
+    seen.add(lowerReq);
+    result.push(cleanedReq);
+  }
 
   for (const raw of labels) {
     const cleaned = raw.trim().replace(/,/g, "");
@@ -236,7 +310,7 @@ export function normalizeBloggerLabels(
     if (seen.has(lower)) continue;
     seen.add(lower);
     result.push(cleaned);
-    if (result.length >= 6) break;
+    if (result.length >= maxLabels) break;
   }
 
   return result;
