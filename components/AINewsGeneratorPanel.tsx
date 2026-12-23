@@ -239,11 +239,11 @@ export function AINewsGeneratorPanel({
           </p>
         </div>
 
-        {/* Simple Category Selection Buttons (Icon + Name Only) */}
+        {/* Simple Category Selection Buttons (Icon + Name Only, Auto-Fit Without Overflow) */}
         <div
           role="radiogroup"
           aria-label="News Hub Categories"
-          className="grid grid-cols-1 sm:grid-cols-3 gap-2.5"
+          className="flex flex-wrap gap-2"
         >
           {CATEGORY_CARDS.map((cat) => {
             const isActive = selectedCategory === cat.id;
@@ -259,7 +259,7 @@ export function AINewsGeneratorPanel({
                   setDiscoverError("");
                   if (duplicates.length > 0) onDismissDuplicates();
                 }}
-                className={`flex items-center justify-center sm:justify-start gap-2.5 rounded-xl border px-3.5 py-3 transition-all cursor-pointer disabled:opacity-60 ${
+                className={`flex-1 min-w-fit flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 transition-all cursor-pointer disabled:opacity-60 ${
                   isActive
                     ? "border-blue-600 bg-blue-50/80 dark:bg-blue-950/45 shadow-xs ring-1 ring-blue-600/30"
                     : "border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/50 hover:border-blue-300 dark:hover:border-slate-700"
