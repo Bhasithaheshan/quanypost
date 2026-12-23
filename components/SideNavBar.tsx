@@ -19,9 +19,6 @@ import type { StudioView } from "@/lib/types";
 interface SideNavBarProps {
   activeMode: StudioView;
   onSelectMode: (mode: StudioView) => void;
-  newsCount: number;
-  blueskyConnected: boolean;
-  totalApiCount: number;
   onOpenSetupGuide: () => void;
   bloggerBlogUrl?: string;
   authConfigured: boolean;
@@ -33,8 +30,6 @@ interface SidebarNavButtonProps {
   label: string;
   collapsed: boolean;
   active?: boolean;
-  badge?: string | number;
-  badgeTone?: "neutral" | "connected";
   danger?: boolean;
   href?: string;
   title?: string;
@@ -46,8 +41,6 @@ function SidebarNavButton({
   label,
   collapsed,
   active = false,
-  badge,
-  badgeTone = "neutral",
   danger = false,
   href,
   title,
@@ -65,12 +58,6 @@ function SidebarNavButton({
       ? "text-slate-600 dark:text-slate-400 font-medium hover:bg-red-50 dark:hover:bg-red-950/40 hover:text-red-600 dark:hover:text-red-400"
       : "text-slate-600 dark:text-slate-400 font-medium hover:bg-slate-100/80 dark:hover:bg-white/[0.06] hover:text-slate-900 dark:hover:text-slate-100";
 
-  const badgeClass = active
-    ? "bg-white/20 text-white"
-    : badgeTone === "connected"
-      ? "bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/80"
-      : "bg-slate-100 dark:bg-slate-800/90 text-slate-500 dark:text-slate-400";
-
   const innerContent = (
     <>
       <span
@@ -81,17 +68,8 @@ function SidebarNavButton({
         {icon}
       </span>
       {!collapsed && (
-        <span className="flex-1 flex items-center justify-between gap-2 min-w-0">
-          <span className="text-[13px] tracking-[-0.01em] truncate">
-            {label}
-          </span>
-          {badge !== undefined && (
-            <span
-              className={`inline-flex items-center justify-center min-w-[22px] h-5 rounded-full px-1.5 text-[11px] font-semibold transition-colors ${badgeClass}`}
-            >
-              {badge}
-            </span>
-          )}
+        <span className="text-[13px] tracking-[-0.01em] truncate">
+          {label}
         </span>
       )}
     </>
@@ -129,9 +107,6 @@ function SidebarNavButton({
 export function SideNavBar({
   activeMode,
   onSelectMode,
-  newsCount,
-  blueskyConnected,
-  totalApiCount,
   onOpenSetupGuide,
   bloggerBlogUrl,
   authConfigured,
@@ -185,7 +160,7 @@ export function SideNavBar({
             }`}
           >
             <Newspaper className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>News Hub ({newsCount})</span>
+            <span>News Hub</span>
           </button>
           <button
             type="button"
@@ -301,8 +276,6 @@ export function SideNavBar({
               label="News Hub"
               collapsed={collapsed}
               active={activeMode === "news-hub"}
-              badge={newsCount}
-              title={`News Hub (${newsCount})`}
               onClick={() => onSelectMode("news-hub")}
             />
 
@@ -311,9 +284,6 @@ export function SideNavBar({
               label="Accounts"
               collapsed={collapsed}
               active={activeMode === "accounts"}
-              badge={blueskyConnected ? "1" : "0"}
-              badgeTone={blueskyConnected ? "connected" : "neutral"}
-              title={`Accounts (${blueskyConnected ? "1 connected" : "Not connected"})`}
               onClick={() => onSelectMode("accounts")}
             />
 
@@ -322,9 +292,6 @@ export function SideNavBar({
               label="API"
               collapsed={collapsed}
               active={activeMode === "apis"}
-              badge={totalApiCount}
-              badgeTone={totalApiCount > 0 ? "connected" : "neutral"}
-              title={`API (${totalApiCount} active keys)`}
               onClick={() => onSelectMode("apis")}
             />
           </nav>

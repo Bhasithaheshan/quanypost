@@ -432,11 +432,6 @@ export function DashboardClient({
           setDuplicates([]);
           scrollToWorkspaceTop();
         }}
-        newsCount={newsArticles.length}
-        blueskyConnected={Boolean(blueskyAccount)}
-        totalApiCount={
-          apiConfig.totalGeminiKeys + apiConfig.totalCloudflareAccounts
-        }
         onOpenSetupGuide={() => setSetupOpen(true)}
         bloggerBlogUrl={status.bloggerBlogUrl}
         authConfigured={status.authConfigured}
