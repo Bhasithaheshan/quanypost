@@ -12,6 +12,8 @@ import {
   countGraphemes,
   getBlueskyTagsForArticle,
 } from "./bluesky";
+import { buildFallbackFacebookText } from "./facebook";
+import { buildFallbackMastodonText } from "./mastodon";
 import type { ArticleRecord } from "./types";
 import { decryptSecret } from "./crypto";
 import { listStoredGeminiKeys } from "./storage";
@@ -1488,12 +1490,15 @@ export async function generateNewsArticleAndSeo(params: {
   };
 }
 
+export type SocialPlatform = "bluesky" | "mastodon" | "facebook";
+
 /**
- * Crafts a high-converting Bluesky post (<= 295 graphemes) tailored for US tech/AI
- * readers: scroll-stopping hook + short teaser excerpt + exact blog URL + 2 hashtags.
+ * Crafts a high-converting social post tailored for US & UK readers:
+ * scroll-stopping hook + short teaser excerpt + exact blog URL + hashtags.
  */
-export async function generateBlueskyPostText(
-  article: ArticleRecord
+export async function generateSocialPostText(
+  article: ArticleRecord,
+  platform: SocialPlatform
 ): Promise<string> {
   const blogUrl = article.bloggerUrl?.trim() || "";
   const category = article.newsCategory ?? article.contentType;
@@ -1511,24 +1516,61 @@ export async function generateBlueskyPostText(
     .replace(/<[^>]+>/g, " ")
     .replace(/\s+/g, " ")
     .trim()
-    .slice(0, 900);
+    .slice(0, 1100);
 
   const tags = getBlueskyTagsForArticle(article);
-  const urlBlock = blogUrl ? `\n\nRead more: ${blogUrl}` : "";
-  const reservedLen = countGraphemes(`${urlBlock}\n${tags}`);
-  const maxBodyChars = Math.max(80, 292 - reservedLen);
+
+  const platformConfig: Record<
+    SocialPlatform,
+    {
+      label: string;
+      maxTotal: number;
+      urlBlock: string;
+      styleRule: string;
+      fallback: () => string;
+    }
+  > = {
+    bluesky: {
+      label: "Bluesky",
+      maxTotal: 292,
+      urlBlock: blogUrl ? `\n\nRead more: ${blogUrl}` : "",
+      styleRule: "Output ONLY the hook + 1-2 short teaser sentences",
+      fallback: () => buildFallbackBlueskyText(article),
+    },
+    mastodon: {
+      label: "Mastodon",
+      maxTotal: 485,
+      urlBlock: blogUrl ? `\n\nRead the full breakdown: ${blogUrl}` : "",
+      styleRule: "Output ONLY the hook + 2 punchy, informative sentences with concrete insight",
+      fallback: () => buildFallbackMastodonText(article),
+    },
+    facebook: {
+      label: "Facebook Page",
+      maxTotal: 900,
+      urlBlock: blogUrl
+        ? `\n\n${isTool ? "Read the full guide & video walkthrough" : "Read the full report on Quant Post"}:\n${blogUrl}`
+        : "",
+      styleRule:
+        "Output ONLY a crisp 1-line hook followed by a short 2-3 sentence editorial summary designed to spark conversation and clicks",
+      fallback: () => buildFallbackFacebookText(article),
+    },
+  };
+
+  const cfg = platformConfig[platform];
+  const reservedLen = countGraphemes(`${cfg.urlBlock}\n\n${tags}`);
+  const maxBodyChars = Math.max(80, cfg.maxTotal - reservedLen);
 
   const prompt = [
-    `Write an engaging Bluesky post to attract US & UK readers to click through to our full ${isTool ? "guide" : "news report"}.`,
+    `Write an engaging ${cfg.label} post to attract US & UK readers to click through to our full ${isTool ? "guide" : "news report"}.`,
     `Article Type: ${articleTypeLabel}`,
     `Title: ${article.seo.seoTitle}`,
     `Summary: ${article.seo.metaDescription}`,
     `Excerpt: ${bodyExcerpt}`,
     "",
     "STRICT REQUIREMENTS:",
-    `- Output ONLY the hook + 1-2 short teaser sentences (DO NOT include any URL or hashtags — I will append the URL and hashtags myself).`,
-    `- Keep your output strictly under ${maxBodyChars} characters so the final post fits Bluesky's 300-character limit.`,
-    "- Start with a sharp, curiosity-driven US editorial hook (e.g. a bold insight, surprising takeaway, or clear value proposition — NO spammy clickbait, NO 'In today's fast-paced world').",
+    `- ${cfg.styleRule} (DO NOT include any URL or hashtags — I will append the URL and hashtags myself).`,
+    `- Keep your output strictly under ${maxBodyChars} characters so the final post fits ${cfg.label}'s limit.`,
+    "- Start with a sharp, curiosity-driven US/UK editorial hook (bold insight, key takeaway, or clear value proposition — NO spammy clickbait, NO 'In today's fast-paced world').",
     "- Leave the reader wanting the full breakdown on our site.",
   ].join("\n");
 
@@ -1557,7 +1599,7 @@ export async function generateBlueskyPostText(
       .trim();
 
     if (!hookPart) {
-      return buildFallbackBlueskyText(article);
+      return cfg.fallback();
     }
 
     if (countGraphemes(hookPart) > maxBodyChars) {
@@ -1568,8 +1610,14 @@ export async function generateBlueskyPostText(
           .trimEnd() + "…";
     }
 
-    return `${hookPart}${urlBlock}\n${tags}`.trim();
+    return `${hookPart}${cfg.urlBlock}${platform === "facebook" ? "\n\n" : "\n"}${tags}`.trim();
   } catch {
-    return buildFallbackBlueskyText(article);
+    return cfg.fallback();
   }
+}
+
+export async function generateBlueskyPostText(
+  article: ArticleRecord
+): Promise<string> {
+  return generateSocialPostText(article, "bluesky");
 }

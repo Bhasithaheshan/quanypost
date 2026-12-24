@@ -5,12 +5,16 @@ import type {
   ArticleRecord,
   BlueskyAccountStored,
   CloudflareCredentialStored,
+  FacebookPageStored,
   GeminiApiKeyStored,
+  MastodonAccountStored,
 } from "./types";
 
 const ARTICLES_KEY = "ai_beyond:ai_tools:articles";
 const OAUTH_TOKEN_KEY = "ai_beyond:ai_tools:google_refresh_token";
 const BLUESKY_ACCOUNT_KEY = "ai_beyond:ai_tools:bluesky_account";
+const MASTODON_ACCOUNT_KEY = "ai_beyond:ai_tools:mastodon_account";
+const FACEBOOK_PAGE_KEY = "ai_beyond:ai_tools:facebook_page";
 const GEMINI_KEYS_STORAGE_KEY = "ai_beyond:ai_tools:gemini_api_keys";
 const CLOUDFLARE_ACCOUNTS_STORAGE_KEY = "ai_beyond:ai_tools:cloudflare_ai_accounts";
 
@@ -18,6 +22,8 @@ interface LocalStoreData {
   articles: ArticleRecord[];
   googleRefreshToken?: string;
   blueskyAccount?: BlueskyAccountStored;
+  mastodonAccount?: MastodonAccountStored;
+  facebookPage?: FacebookPageStored;
   geminiApiKeys?: GeminiApiKeyStored[];
   cloudflareAccounts?: CloudflareCredentialStored[];
 }
@@ -74,6 +80,18 @@ async function readLocalStore(): Promise<LocalStoreData> {
         typeof parsed.blueskyAccount.handle === "string" &&
         typeof parsed.blueskyAccount.appPasswordEncrypted === "string"
           ? parsed.blueskyAccount
+          : undefined,
+      mastodonAccount:
+        parsed.mastodonAccount &&
+        typeof parsed.mastodonAccount.instanceUrl === "string" &&
+        typeof parsed.mastodonAccount.accessTokenEncrypted === "string"
+          ? parsed.mastodonAccount
+          : undefined,
+      facebookPage:
+        parsed.facebookPage &&
+        typeof parsed.facebookPage.pageId === "string" &&
+        typeof parsed.facebookPage.pageAccessTokenEncrypted === "string"
+          ? parsed.facebookPage
           : undefined,
       geminiApiKeys: Array.isArray(parsed.geminiApiKeys)
         ? parsed.geminiApiKeys
@@ -282,6 +300,74 @@ export async function deleteBlueskyAccount(): Promise<void> {
   }
   const store = await readLocalStore();
   delete store.blueskyAccount;
+  await writeLocalStore(store);
+}
+
+export async function saveMastodonAccount(
+  account: MastodonAccountStored
+): Promise<void> {
+  const redis = getRedisClient();
+  if (redis) {
+    await redis.set(MASTODON_ACCOUNT_KEY, account);
+    return;
+  }
+  const store = await readLocalStore();
+  store.mastodonAccount = account;
+  await writeLocalStore(store);
+}
+
+export async function getMastodonAccount(): Promise<MastodonAccountStored | null> {
+  const redis = getRedisClient();
+  if (redis) {
+    const stored = await redis.get<MastodonAccountStored>(MASTODON_ACCOUNT_KEY);
+    return stored && stored.instanceUrl && stored.accessTokenEncrypted ? stored : null;
+  }
+  const store = await readLocalStore();
+  return store.mastodonAccount ?? null;
+}
+
+export async function deleteMastodonAccount(): Promise<void> {
+  const redis = getRedisClient();
+  if (redis) {
+    await redis.del(MASTODON_ACCOUNT_KEY);
+    return;
+  }
+  const store = await readLocalStore();
+  delete store.mastodonAccount;
+  await writeLocalStore(store);
+}
+
+export async function saveFacebookPage(
+  page: FacebookPageStored
+): Promise<void> {
+  const redis = getRedisClient();
+  if (redis) {
+    await redis.set(FACEBOOK_PAGE_KEY, page);
+    return;
+  }
+  const store = await readLocalStore();
+  store.facebookPage = page;
+  await writeLocalStore(store);
+}
+
+export async function getFacebookPage(): Promise<FacebookPageStored | null> {
+  const redis = getRedisClient();
+  if (redis) {
+    const stored = await redis.get<FacebookPageStored>(FACEBOOK_PAGE_KEY);
+    return stored && stored.pageId && stored.pageAccessTokenEncrypted ? stored : null;
+  }
+  const store = await readLocalStore();
+  return store.facebookPage ?? null;
+}
+
+export async function deleteFacebookPage(): Promise<void> {
+  const redis = getRedisClient();
+  if (redis) {
+    await redis.del(FACEBOOK_PAGE_KEY);
+    return;
+  }
+  const store = await readLocalStore();
+  delete store.facebookPage;
   await writeLocalStore(store);
 }
 

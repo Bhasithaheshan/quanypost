@@ -66,6 +66,22 @@ export function HeaderBar({
                       : "Bluesky"
                   }
                 />
+                <StatusPill
+                  ok={status.mastodonConnected}
+                  label={
+                    status.mastodonConnected && status.mastodonHandle
+                      ? `Mastodon: ${status.mastodonHandle}`
+                      : "Mastodon"
+                  }
+                />
+                <StatusPill
+                  ok={status.facebookConnected}
+                  label={
+                    status.facebookConnected && status.facebookPageName
+                      ? `Facebook: ${status.facebookPageName}`
+                      : "Facebook Page"
+                  }
+                />
               </div>
             )}
 

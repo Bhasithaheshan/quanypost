@@ -8,7 +8,9 @@ import {
   type ArticleContentType,
   type ArticleRecord,
   type BlueskyAccountPublic,
+  type FacebookPagePublic,
   type GenerationStageId,
+  type MastodonAccountPublic,
   type NewsCategory,
   type StreamProgressEvent,
   type StudioView,
@@ -29,6 +31,8 @@ interface DashboardClientProps {
   initialStatus: SystemStatus;
   initialArticles: ArticleRecord[];
   initialBlueskyAccount: BlueskyAccountPublic | null;
+  initialMastodonAccount: MastodonAccountPublic | null;
+  initialFacebookPage: FacebookPagePublic | null;
   initialApiConfig: ApiKeysConfigPublic;
 }
 
@@ -52,6 +56,8 @@ export function DashboardClient({
   initialStatus,
   initialArticles,
   initialBlueskyAccount,
+  initialMastodonAccount,
+  initialFacebookPage,
   initialApiConfig,
 }: DashboardClientProps) {
   const router = useRouter();
@@ -59,6 +65,10 @@ export function DashboardClient({
   const [status, setStatus] = useState<SystemStatus>(initialStatus);
   const [blueskyAccount, setBlueskyAccount] =
     useState<BlueskyAccountPublic | null>(initialBlueskyAccount);
+  const [mastodonAccount, setMastodonAccount] =
+    useState<MastodonAccountPublic | null>(initialMastodonAccount);
+  const [facebookPage, setFacebookPage] =
+    useState<FacebookPagePublic | null>(initialFacebookPage);
   const [apiConfig, setApiConfig] =
     useState<ApiKeysConfigPublic>(initialApiConfig);
   const [articles, setArticles] = useState<ArticleRecord[]>(initialArticles);
@@ -362,6 +372,48 @@ export function DashboardClient({
     upsertArticle(data.article);
   }
 
+  async function handleGenerateSocialDraft(
+    id: string,
+    platform: "bluesky" | "mastodon" | "facebook"
+  ): Promise<string> {
+    const res = await fetch(`/api/articles/${id}/social-draft`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ platform }),
+    });
+    const data = (await res.json()) as { text?: string; error?: string };
+    if (!res.ok || !data.text) {
+      throw new Error(data.error ?? `Failed to generate ${platform} hook.`);
+    }
+    return data.text;
+  }
+
+  async function handlePostToMastodon(id: string, text: string) {
+    const res = await fetch(`/api/articles/${id}/post-mastodon`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text }),
+    });
+    const data = (await res.json()) as { article?: ArticleRecord; error?: string };
+    if (!res.ok || !data.article) {
+      throw new Error(data.error ?? "Failed to post to Mastodon.");
+    }
+    upsertArticle(data.article);
+  }
+
+  async function handlePostToFacebook(id: string, text: string) {
+    const res = await fetch(`/api/articles/${id}/post-facebook`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text }),
+    });
+    const data = (await res.json()) as { article?: ArticleRecord; error?: string };
+    if (!res.ok || !data.article) {
+      throw new Error(data.error ?? "Failed to publish to Facebook Page.");
+    }
+    upsertArticle(data.article);
+  }
+
   async function handleDeleteArticle(id: string) {
     const res = await fetch(`/api/articles/${id}`, { method: "DELETE" });
     if (!res.ok) return;
@@ -386,6 +438,24 @@ export function DashboardClient({
       ...prev,
       blueskyConnected: Boolean(account),
       blueskyHandle: account?.handle,
+    }));
+  }
+
+  function handleMastodonAccountChanged(account: MastodonAccountPublic | null) {
+    setMastodonAccount(account);
+    setStatus((prev) => ({
+      ...prev,
+      mastodonConnected: Boolean(account),
+      mastodonHandle: account ? `@${account.username}` : undefined,
+    }));
+  }
+
+  function handleFacebookPageChanged(page: FacebookPagePublic | null) {
+    setFacebookPage(page);
+    setStatus((prev) => ({
+      ...prev,
+      facebookConnected: Boolean(page),
+      facebookPageName: page?.pageName,
     }));
   }
 
@@ -457,8 +527,15 @@ export function DashboardClient({
           {studioMode === "accounts" ? (
             <div className="mx-auto w-full max-w-[1440px] space-y-8">
               <AccountsPanel
-                blueskyAccount={blueskyAccount}
-                onAccountChanged={handleBlueskyAccountChanged}
+                account={blueskyAccount}
+                onConnected={handleBlueskyAccountChanged}
+                onDisconnected={() => handleBlueskyAccountChanged(null)}
+                mastodonAccount={mastodonAccount}
+                onMastodonConnected={handleMastodonAccountChanged}
+                onMastodonDisconnected={() => handleMastodonAccountChanged(null)}
+                facebookPage={facebookPage}
+                onFacebookConnected={handleFacebookPageChanged}
+                onFacebookDisconnected={() => handleFacebookPageChanged(null)}
               />
             </div>
           ) : studioMode === "apis" ? (
@@ -515,6 +592,12 @@ export function DashboardClient({
                     bloggerBlogName={status.bloggerBlogName}
                     blueskyConnected={Boolean(blueskyAccount)}
                     blueskyHandle={blueskyAccount?.handle}
+                    mastodonConnected={Boolean(mastodonAccount)}
+                    mastodonHandle={
+                      mastodonAccount ? `@${mastodonAccount.username}` : undefined
+                    }
+                    facebookConnected={Boolean(facebookPage)}
+                    facebookPageName={facebookPage?.pageName}
                     onOpenAccounts={() => {
                       setStudioMode("accounts");
                       scrollToWorkspaceTop();
@@ -526,6 +609,9 @@ export function DashboardClient({
                     onPublishToBlogger={handlePublishToBlogger}
                     onGenerateBlueskyDraft={handleGenerateBlueskyDraft}
                     onPostToBluesky={handlePostToBluesky}
+                    onGenerateSocialDraft={handleGenerateSocialDraft}
+                    onPostToMastodon={handlePostToMastodon}
+                    onPostToFacebook={handlePostToFacebook}
                   />
 
                   {/* Article History */}

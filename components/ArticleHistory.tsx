@@ -232,7 +232,7 @@ export function ArticleHistory({
                       <HistoryStatusPill status={item.status} />
                     </td>
                     <td data-label="Blogger URL" className="py-3.5 px-4 whitespace-nowrap">
-                      <div className="inline-flex items-center gap-2.5">
+                      <div className="inline-flex flex-wrap items-center gap-1.5">
                         {item.bloggerUrl ? (
                           <a
                             href={item.bloggerUrl}
@@ -254,6 +254,28 @@ export function ArticleHistory({
                             className="inline-flex items-center gap-1 rounded-full bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800 px-2 py-0.5 text-[10px] font-semibold text-sky-700 dark:text-sky-300 hover:bg-sky-100"
                           >
                             <span>Bluesky</span>
+                            <ExternalLink className="h-2.5 w-2.5" aria-hidden="true" />
+                          </a>
+                        )}
+                        {item.mastodonPostUrl && (
+                          <a
+                            href={item.mastodonPostUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 rounded-full bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100"
+                          >
+                            <span>Mastodon</span>
+                            <ExternalLink className="h-2.5 w-2.5" aria-hidden="true" />
+                          </a>
+                        )}
+                        {item.facebookPostUrl && (
+                          <a
+                            href={item.facebookPostUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 rounded-full bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 px-2 py-0.5 text-[10px] font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100"
+                          >
+                            <span>Facebook</span>
                             <ExternalLink className="h-2.5 w-2.5" aria-hidden="true" />
                           </a>
                         )}

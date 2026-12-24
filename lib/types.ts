@@ -134,6 +134,14 @@ export interface ArticleRecord {
   blueskyPostUri?: string;
   blueskyPostUrl?: string;
   blueskyPostedAt?: string;
+  mastodonPostText?: string;
+  mastodonPostId?: string;
+  mastodonPostUrl?: string;
+  mastodonPostedAt?: string;
+  facebookPostText?: string;
+  facebookPostId?: string;
+  facebookPostUrl?: string;
+  facebookPostedAt?: string;
   errorMessage?: string;
   createdAt: string;
   updatedAt: string;
@@ -150,6 +158,32 @@ export interface BlueskyAccountPublic {
 
 export interface BlueskyAccountStored extends BlueskyAccountPublic {
   appPasswordEncrypted: string;
+}
+
+export interface MastodonAccountPublic {
+  instanceUrl: string;
+  accountId: string;
+  username: string;
+  acct: string;
+  displayName?: string;
+  profileUrl: string;
+  connectedAt: string;
+}
+
+export interface MastodonAccountStored extends MastodonAccountPublic {
+  accessTokenEncrypted: string;
+}
+
+export interface FacebookPagePublic {
+  pageId: string;
+  pageName: string;
+  username?: string;
+  pageUrl?: string;
+  connectedAt: string;
+}
+
+export interface FacebookPageStored extends FacebookPagePublic {
+  pageAccessTokenEncrypted: string;
 }
 
 export interface GeminiApiKeyPublic {
@@ -231,6 +265,10 @@ export interface SystemStatus {
   bloggerConnectionError?: string;
   blueskyConnected: boolean;
   blueskyHandle?: string;
+  mastodonConnected: boolean;
+  mastodonHandle?: string;
+  facebookConnected: boolean;
+  facebookPageName?: string;
   storageBackend: "upstash-redis" | "local-file" | "ephemeral-tmp";
   storageWarning?: string;
 }

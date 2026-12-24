@@ -225,6 +225,62 @@ export const postBlueskySchema = z.object({
     .max(1000),
 });
 
+export const connectMastodonSchema = z.object({
+  instanceUrl: z
+    .string()
+    .trim()
+    .refine(
+      (val) => val === "" || /^https:\/\/.+/i.test(val),
+      "Mastodon instance URL must start with https://"
+    )
+    .optional()
+    .default("https://mastodon.social"),
+  accessToken: z
+    .string()
+    .trim()
+    .min(10, "Enter your Mastodon Access Token.")
+    .max(300)
+    .refine((val) => !/\s/.test(val), "Access token cannot contain spaces."),
+});
+
+export const connectFacebookSchema = z.object({
+  pageId: z
+    .string()
+    .trim()
+    .min(4, "Enter your Facebook Page ID.")
+    .max(80)
+    .refine(
+      (val) => /^[a-z0-9._-]+$/i.test(val),
+      "Facebook Page ID may only contain letters, numbers, dots, underscores, or hyphens."
+    ),
+  pageAccessToken: z
+    .string()
+    .trim()
+    .min(20, "Enter your Facebook Page Access Token.")
+    .max(1000)
+    .refine((val) => !/\s/.test(val), "Page Access Token cannot contain spaces."),
+});
+
+export const postMastodonSchema = z.object({
+  text: z
+    .string()
+    .trim()
+    .min(10, "Mastodon post text must be at least 10 characters.")
+    .max(500, "Mastodon post text must be 500 characters or fewer."),
+});
+
+export const postFacebookSchema = z.object({
+  text: z
+    .string()
+    .trim()
+    .min(10, "Facebook post text must be at least 10 characters.")
+    .max(2500, "Facebook post text must be 2,500 characters or fewer."),
+});
+
+export const socialDraftSchema = z.object({
+  platform: z.enum(["bluesky", "mastodon", "facebook"]),
+});
+
 export const addGeminiApiKeySchema = z.object({
   provider: z.literal("gemini"),
   label: z.string().trim().max(50, "Label must be 50 characters or less.").optional(),

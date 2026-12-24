@@ -4,8 +4,17 @@ import { DashboardClient } from "@/components/DashboardClient";
 import { getPublicApiKeysConfig } from "@/lib/api-config";
 import { isCurrentRequestAuthenticated } from "@/lib/auth";
 import { getSystemStatus } from "@/lib/status";
-import { getBlueskyAccount, listArticles } from "@/lib/storage";
-import type { BlueskyAccountPublic } from "@/lib/types";
+import {
+  getBlueskyAccount,
+  getFacebookPage,
+  getMastodonAccount,
+  listArticles,
+} from "@/lib/storage";
+import type {
+  BlueskyAccountPublic,
+  FacebookPagePublic,
+  MastodonAccountPublic,
+} from "@/lib/types";
 
 async function DashboardLoader() {
   const authenticated = await isCurrentRequestAuthenticated();
@@ -13,13 +22,21 @@ async function DashboardLoader() {
     redirect("/login");
   }
 
-  const [initialStatus, initialArticles, storedBluesky, initialApiConfig] =
-    await Promise.all([
-      getSystemStatus(authenticated),
-      listArticles(),
-      getBlueskyAccount(),
-      getPublicApiKeysConfig(),
-    ]);
+  const [
+    initialStatus,
+    initialArticles,
+    storedBluesky,
+    storedMastodon,
+    storedFacebook,
+    initialApiConfig,
+  ] = await Promise.all([
+    getSystemStatus(authenticated),
+    listArticles(),
+    getBlueskyAccount(),
+    getMastodonAccount(),
+    getFacebookPage(),
+    getPublicApiKeysConfig(),
+  ]);
 
   const initialBlueskyAccount: BlueskyAccountPublic | null = storedBluesky
     ? {
@@ -31,11 +48,35 @@ async function DashboardLoader() {
       }
     : null;
 
+  const initialMastodonAccount: MastodonAccountPublic | null = storedMastodon
+    ? {
+        instanceUrl: storedMastodon.instanceUrl,
+        accountId: storedMastodon.accountId,
+        username: storedMastodon.username,
+        acct: storedMastodon.acct,
+        displayName: storedMastodon.displayName,
+        profileUrl: storedMastodon.profileUrl,
+        connectedAt: storedMastodon.connectedAt,
+      }
+    : null;
+
+  const initialFacebookPage: FacebookPagePublic | null = storedFacebook
+    ? {
+        pageId: storedFacebook.pageId,
+        pageName: storedFacebook.pageName,
+        username: storedFacebook.username,
+        pageUrl: storedFacebook.pageUrl,
+        connectedAt: storedFacebook.connectedAt,
+      }
+    : null;
+
   return (
     <DashboardClient
       initialStatus={initialStatus}
       initialArticles={initialArticles}
       initialBlueskyAccount={initialBlueskyAccount}
+      initialMastodonAccount={initialMastodonAccount}
+      initialFacebookPage={initialFacebookPage}
       initialApiConfig={initialApiConfig}
     />
   );

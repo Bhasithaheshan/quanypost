@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import {
+  AtSign,
   CheckCircle2,
   Code2,
   Edit3,
@@ -13,6 +14,7 @@ import {
   RefreshCw,
   Save,
   Send,
+  Share2,
   Sparkles,
   Tag,
   Upload,
@@ -29,6 +31,10 @@ interface ArticlePreviewPanelProps {
   bloggerBlogName?: string;
   blueskyConnected: boolean;
   blueskyHandle?: string;
+  mastodonConnected: boolean;
+  mastodonHandle?: string;
+  facebookConnected: boolean;
+  facebookPageName?: string;
   onOpenAccounts: () => void;
   onUpdateArticle: (
     id: string,
@@ -50,9 +56,16 @@ interface ArticlePreviewPanelProps {
   onPublishToBlogger: (id: string, mode: "publish" | "draft") => Promise<void>;
   onGenerateBlueskyDraft: (id: string) => Promise<void>;
   onPostToBluesky: (id: string, text: string) => Promise<void>;
+  onGenerateSocialDraft: (
+    id: string,
+    platform: "bluesky" | "mastodon" | "facebook"
+  ) => Promise<string>;
+  onPostToMastodon: (id: string, text: string) => Promise<void>;
+  onPostToFacebook: (id: string, text: string) => Promise<void>;
 }
 
 type PreviewTab = "preview" | "edit" | "seo";
+type SocialPlatformTab = "bluesky" | "facebook" | "mastodon";
 
 export function ArticlePreviewPanel(props: ArticlePreviewPanelProps) {
   if (!props.article) {
@@ -88,16 +101,23 @@ function ArticlePreviewWorkspace({
   bloggerBlogName,
   blueskyConnected,
   blueskyHandle,
+  mastodonConnected,
+  mastodonHandle,
+  facebookConnected,
+  facebookPageName,
   onOpenAccounts,
   onUpdateArticle,
   onRegenerateArticle,
   onRegenerateImage,
   onUploadImage,
   onPublishToBlogger,
-  onGenerateBlueskyDraft,
   onPostToBluesky,
+  onGenerateSocialDraft,
+  onPostToMastodon,
+  onPostToFacebook,
 }: Omit<ArticlePreviewPanelProps, "article"> & { article: ArticleRecord }) {
   const [activeTab, setActiveTab] = useState<PreviewTab>("preview");
+  const [socialTab, setSocialTab] = useState<SocialPlatformTab>("bluesky");
   const [busyAction, setBusyAction] = useState<
     | null
     | "regen-article"
@@ -108,6 +128,9 @@ function ArticlePreviewWorkspace({
     | "draft"
     | "bsky-draft"
     | "bsky-post"
+    | "social-draft"
+    | "mastodon-post"
+    | "facebook-post"
   >(null);
   const [actionError, setActionError] = useState("");
   const [actionSuccess, setActionSuccess] = useState("");
@@ -116,12 +139,31 @@ function ArticlePreviewWorkspace({
   const [showImagePromptBox, setShowImagePromptBox] = useState(false);
   const [customImagePrompt, setCustomImagePrompt] = useState(article.imagePrompt);
 
-  // Bluesky promotion text initialized from saved draft or sensible fallback
+  // Social promotion text initialized from saved drafts or sensible fallbacks
   const [blueskyText, setBlueskyText] = useState(() => {
     if (article.blueskyPostText) return article.blueskyPostText;
     const urlPart = article.bloggerUrl ? `\n\nRead full article 👇\n${article.bloggerUrl}` : "";
     const tagPart = `\n\n${getBlueskyTagsForArticle(article)}`;
     return `${article.seo.seoTitle}${urlPart}${tagPart}`;
+  });
+
+  const [facebookText, setFacebookText] = useState(() => {
+    if (article.facebookPostText) return article.facebookPostText;
+    const urlPart = article.bloggerUrl
+      ? `\n\nRead the full story on Quant Post:\n${article.bloggerUrl}`
+      : "";
+    const tagPart = `\n\n${getBlueskyTagsForArticle(article)}`;
+    return `${article.seo.seoTitle}\n\n${article.seo.metaDescription}${urlPart}${tagPart}`;
+  });
+
+  const [mastodonText, setMastodonText] = useState(() => {
+    if (article.mastodonPostText) return article.mastodonPostText;
+    const urlPart = article.bloggerUrl ? `\n\nRead more:\n${article.bloggerUrl}` : "";
+    const tagPart = `\n\n${getBlueskyTagsForArticle(article)}`;
+    return `${article.seo.seoTitle}\n\n${article.seo.metaDescription}${urlPart}${tagPart}`.slice(
+      0,
+      495
+    );
   });
 
   // Edit state initialized cleanly from props on key change
@@ -265,16 +307,29 @@ function ArticlePreviewWorkspace({
     }
   }
 
-  async function handleGenerateBlueskyHook() {
+  async function handleGenerateHook(platform: SocialPlatformTab) {
     setActionError("");
     setActionSuccess("");
-    setBusyAction("bsky-draft");
+    setBusyAction("social-draft");
     try {
-      await onGenerateBlueskyDraft(article.id);
-      setActionSuccess("Generated US-audience Bluesky hook with your blog link.");
+      const draft = await onGenerateSocialDraft(article.id, platform);
+      if (platform === "bluesky") {
+        setBlueskyText(draft);
+      } else if (platform === "facebook") {
+        setFacebookText(draft);
+      } else {
+        setMastodonText(draft);
+      }
+      const label =
+        platform === "facebook"
+          ? "Facebook Page"
+          : platform === "mastodon"
+            ? "Mastodon"
+            : "Bluesky";
+      setActionSuccess(`Generated engaging ${label} hook with your blog link.`);
     } catch (err) {
       setActionError(
-        err instanceof Error ? err.message : "Failed to generate Bluesky hook."
+        err instanceof Error ? err.message : "Failed to generate social hook."
       );
     } finally {
       setBusyAction(null);
@@ -297,7 +352,41 @@ function ArticlePreviewWorkspace({
     }
   }
 
+  async function handlePostFacebook() {
+    setActionError("");
+    setActionSuccess("");
+    setBusyAction("facebook-post");
+    try {
+      await onPostToFacebook(article.id, facebookText);
+      setActionSuccess("Published to your Facebook Page with featured image & blog link!");
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : "Failed to publish to Facebook Page."
+      );
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
+  async function handlePostMastodon() {
+    setActionError("");
+    setActionSuccess("");
+    setBusyAction("mastodon-post");
+    try {
+      await onPostToMastodon(article.id, mastodonText);
+      setActionSuccess("Published to Mastodon with your featured image & blog link!");
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : "Failed to publish to Mastodon."
+      );
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
   const blueskyCharCount = Array.from(blueskyText.trim()).length;
+  const facebookCharCount = Array.from(facebookText.trim()).length;
+  const mastodonCharCount = Array.from(mastodonText.trim()).length;
 
   const isBusy = busyAction !== null;
   const labelReqs = resolveBloggerLabelRequirements({
@@ -700,130 +789,392 @@ function ArticlePreviewWorkspace({
               </div>
             </div>
 
-            {/* Bluesky US Traffic Promotion Card */}
-            <div className="rounded-2xl border border-sky-200 dark:border-sky-900/70 bg-sky-50/40 dark:bg-sky-950/20 p-5 space-y-4">
+            {/* Multi-Platform Social Distribution Card (Bluesky, Facebook Page, Mastodon) */}
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/30 p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5">
-                  <div className="h-9 w-9 rounded-xl bg-gradient-to-br from-sky-500 to-blue-600 text-white flex items-center justify-center shrink-0">
-                    <BlueskyButterflyIcon className="h-4 w-4" />
-                  </div>
-                  <div>
-                    <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                      Promote on Bluesky (US Audience)
-                    </h3>
-                    <p className="text-xs text-slate-600 dark:text-slate-400">
-                      {blueskyConnected
-                        ? `Posting as @${blueskyHandle} with your featured image + clickable blog link.`
-                        : "Connect your Bluesky handle in Accounts to share articles and drive US traffic."}
-                    </p>
-                  </div>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                    Promote on Social Media (US &amp; UK Traffic)
+                  </h3>
+                  <p className="text-xs text-slate-600 dark:text-slate-400">
+                    Generate an editorial hook and share this article with your featured image &amp; blog link.
+                  </p>
                 </div>
 
-                {article.blueskyPostUrl && (
-                  <a
-                    href={article.blueskyPostUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 min-h-[36px] rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/60 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60"
+                {/* Platform Selector Tabs */}
+                <div className="inline-flex flex-wrap gap-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-1">
+                  <button
+                    type="button"
+                    onClick={() => setSocialTab("bluesky")}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                      socialTab === "bluesky"
+                        ? "bg-sky-600 text-white"
+                        : "text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                    }`}
                   >
-                    <span>View on Bluesky</span>
-                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                  </a>
-                )}
+                    <BlueskyButterflyIcon className="h-3.5 w-3.5" />
+                    <span>Bluesky</span>
+                    {article.blueskyPostUrl && (
+                      <CheckCircle2 className="h-3 w-3 opacity-90" aria-hidden="true" />
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setSocialTab("facebook")}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                      socialTab === "facebook"
+                        ? "bg-blue-600 text-white"
+                        : "text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                    }`}
+                  >
+                    <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Facebook Page</span>
+                    {article.facebookPostUrl && (
+                      <CheckCircle2 className="h-3 w-3 opacity-90" aria-hidden="true" />
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setSocialTab("mastodon")}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                      socialTab === "mastodon"
+                        ? "bg-indigo-600 text-white"
+                        : "text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                    }`}
+                  >
+                    <AtSign className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Mastodon</span>
+                    {article.mastodonPostUrl && (
+                      <CheckCircle2 className="h-3 w-3 opacity-90" aria-hidden="true" />
+                    )}
+                  </button>
+                </div>
               </div>
 
               {!article.bloggerUrl && (
                 <p className="rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50/80 dark:bg-amber-950/40 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-200">
                   Tip: Publish this article to Blogger first so the live Quant Post
-                  article URL is automatically included in your Bluesky post.
+                  article URL is automatically included in your social posts.
                 </p>
               )}
 
-              <div className="space-y-2">
-                <div className="flex items-center justify-between text-xs">
-                  <label
-                    htmlFor="bluesky-hook-textarea"
-                    className="font-semibold text-slate-800 dark:text-slate-200"
-                  >
-                    Bluesky Post Caption (Hook + Short Teaser + Blog Link)
-                  </label>
-                  <span
-                    className={`font-mono font-semibold ${
-                      blueskyCharCount > 300
-                        ? "text-red-600 dark:text-red-400"
-                        : "text-slate-500 dark:text-slate-400"
-                    }`}
-                  >
-                    {blueskyCharCount} / 300
-                  </span>
-                </div>
-
-                <textarea
-                  id="bluesky-hook-textarea"
-                  rows={5}
-                  value={blueskyText}
-                  onChange={(e) => setBlueskyText(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-xs text-slate-900 dark:text-slate-100 leading-relaxed focus:border-blue-600 focus:outline-none"
-                />
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
-                  {article.featuredImageUrl ? (
-                    <span className="inline-flex items-center gap-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-2.5 py-1">
-                      <ImageIcon className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" aria-hidden="true" />
-                      <span>Featured image will be attached</span>
-                    </span>
-                  ) : (
-                    <span className="text-amber-700 dark:text-amber-300">
-                      No featured image attached (text + link will post)
-                    </span>
-                  )}
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={isBusy}
-                    onClick={handleGenerateBlueskyHook}
-                    className="inline-flex items-center gap-1.5 min-h-[38px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
-                  >
-                    {busyAction === "bsky-draft" ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                    ) : (
-                      <Sparkles className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" aria-hidden="true" />
+              {socialTab === "bluesky" && (
+                <div className="space-y-3 rounded-xl border border-sky-200/80 dark:border-sky-900/60 bg-sky-50/40 dark:bg-sky-950/15 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs text-slate-600 dark:text-slate-400">
+                      {blueskyConnected
+                        ? `Posting as @${blueskyHandle}`
+                        : "Connect your Bluesky handle in Accounts to publish."}
+                    </p>
+                    {article.blueskyPostUrl && (
+                      <a
+                        href={article.blueskyPostUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/60 px-2.5 py-1 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100"
+                      >
+                        <span>View on Bluesky</span>
+                        <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                      </a>
                     )}
-                    <span>Generate US Hook</span>
-                  </button>
+                  </div>
 
-                  {blueskyConnected ? (
-                    <button
-                      type="button"
-                      disabled={isBusy || blueskyCharCount === 0 || blueskyCharCount > 300}
-                      onClick={handlePostBluesky}
-                      className="inline-flex items-center gap-1.5 min-h-[38px] rounded-xl bg-sky-600 px-4 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-sky-700 disabled:opacity-50 cursor-pointer"
-                    >
-                      {busyAction === "bsky-post" ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                      ) : (
-                        <BlueskyButterflyIcon className="h-3.5 w-3.5" />
-                      )}
-                      <span>
-                        {article.blueskyPostUrl ? "Post Again to Bluesky" : "Post to Bluesky"}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <label
+                        htmlFor="bluesky-hook-textarea"
+                        className="font-semibold text-slate-800 dark:text-slate-200"
+                      >
+                        Bluesky Caption (Hook + Blog Link)
+                      </label>
+                      <span
+                        className={`font-mono font-semibold ${
+                          blueskyCharCount > 300
+                            ? "text-red-600 dark:text-red-400"
+                            : "text-slate-500 dark:text-slate-400"
+                        }`}
+                      >
+                        {blueskyCharCount} / 300
                       </span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={onOpenAccounts}
-                      className="inline-flex items-center gap-1.5 min-h-[38px] rounded-xl bg-blue-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 cursor-pointer"
-                    >
-                      <BlueskyButterflyIcon className="h-3.5 w-3.5" />
-                      <span>Connect Bluesky in Accounts</span>
-                    </button>
-                  )}
+                    </div>
+                    <textarea
+                      id="bluesky-hook-textarea"
+                      rows={5}
+                      value={blueskyText}
+                      onChange={(e) => setBlueskyText(e.target.value)}
+                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-xs text-slate-900 dark:text-slate-100 leading-relaxed focus:border-sky-600 focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <span className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-400">
+                      <ImageIcon className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" aria-hidden="true" />
+                      <span>
+                        {article.featuredImageUrl
+                          ? "Featured image will be attached"
+                          : "No featured image (text + link only)"}
+                      </span>
+                    </span>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleGenerateHook("bluesky")}
+                        className="inline-flex items-center gap-1.5 min-h-[38px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
+                      >
+                        {busyAction === "social-draft" ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <Sparkles className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" aria-hidden="true" />
+                        )}
+                        <span>Generate AI Hook</span>
+                      </button>
+
+                      {blueskyConnected ? (
+                        <button
+                          type="button"
+                          disabled={isBusy || blueskyCharCount === 0 || blueskyCharCount > 300}
+                          onClick={handlePostBluesky}
+                          className="inline-flex items-center gap-1.5 min-h-[38px] rounded-xl bg-sky-600 px-4 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-sky-700 disabled:opacity-50 cursor-pointer"
+                        >
+                          {busyAction === "bsky-post" ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                          ) : (
+                            <BlueskyButterflyIcon className="h-3.5 w-3.5" />
+                          )}
+                          <span>
+                            {article.blueskyPostUrl ? "Post Again to Bluesky" : "Post to Bluesky"}
+                          </span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={onOpenAccounts}
+                          className="inline-flex items-center gap-1.5 min-h-[38px] rounded-xl bg-blue-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 cursor-pointer"
+                        >
+                          <BlueskyButterflyIcon className="h-3.5 w-3.5" />
+                          <span>Connect Bluesky in Accounts</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
                 </div>
-              </div>
+              )}
+
+              {socialTab === "facebook" && (
+                <div className="space-y-3 rounded-xl border border-blue-200/80 dark:border-blue-900/60 bg-blue-50/40 dark:bg-blue-950/15 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs text-slate-600 dark:text-slate-400">
+                      {facebookConnected
+                        ? `Posting to Facebook Page: ${facebookPageName}`
+                        : "Connect your Facebook Page ID & Token in Accounts to publish."}
+                    </p>
+                    {article.facebookPostUrl && (
+                      <a
+                        href={article.facebookPostUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/60 px-2.5 py-1 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100"
+                      >
+                        <span>View on Facebook</span>
+                        <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                      </a>
+                    )}
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <label
+                        htmlFor="facebook-hook-textarea"
+                        className="font-semibold text-slate-800 dark:text-slate-200"
+                      >
+                        Facebook Page Post Caption (Hook + Summary + Blog Link)
+                      </label>
+                      <span
+                        className={`font-mono font-semibold ${
+                          facebookCharCount > 2500
+                            ? "text-red-600 dark:text-red-400"
+                            : "text-slate-500 dark:text-slate-400"
+                        }`}
+                      >
+                        {facebookCharCount} / 2500
+                      </span>
+                    </div>
+                    <textarea
+                      id="facebook-hook-textarea"
+                      rows={6}
+                      value={facebookText}
+                      onChange={(e) => setFacebookText(e.target.value)}
+                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-xs text-slate-900 dark:text-slate-100 leading-relaxed focus:border-blue-600 focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <span className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-400">
+                      <ImageIcon className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" aria-hidden="true" />
+                      <span>
+                        {article.featuredImageUrl
+                          ? "Featured image will publish to Page photos"
+                          : "No featured image (link post will publish)"}
+                      </span>
+                    </span>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleGenerateHook("facebook")}
+                        className="inline-flex items-center gap-1.5 min-h-[38px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
+                      >
+                        {busyAction === "social-draft" ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <Sparkles className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" aria-hidden="true" />
+                        )}
+                        <span>Generate AI Hook</span>
+                      </button>
+
+                      {facebookConnected ? (
+                        <button
+                          type="button"
+                          disabled={isBusy || facebookCharCount === 0 || facebookCharCount > 2500}
+                          onClick={handlePostFacebook}
+                          className="inline-flex items-center gap-1.5 min-h-[38px] rounded-xl bg-blue-600 px-4 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
+                        >
+                          {busyAction === "facebook-post" ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                          ) : (
+                            <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          )}
+                          <span>
+                            {article.facebookPostUrl
+                              ? "Post Again to Facebook"
+                              : "Publish to Facebook Page"}
+                          </span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={onOpenAccounts}
+                          className="inline-flex items-center gap-1.5 min-h-[38px] rounded-xl bg-blue-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 cursor-pointer"
+                        >
+                          <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Connect Facebook in Accounts</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {socialTab === "mastodon" && (
+                <div className="space-y-3 rounded-xl border border-indigo-200/80 dark:border-indigo-900/60 bg-indigo-50/40 dark:bg-indigo-950/15 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs text-slate-600 dark:text-slate-400">
+                      {mastodonConnected
+                        ? `Posting as ${mastodonHandle}`
+                        : "Connect your Mastodon instance & token in Accounts to publish."}
+                    </p>
+                    {article.mastodonPostUrl && (
+                      <a
+                        href={article.mastodonPostUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/60 px-2.5 py-1 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100"
+                      >
+                        <span>View on Mastodon</span>
+                        <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                      </a>
+                    )}
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <label
+                        htmlFor="mastodon-hook-textarea"
+                        className="font-semibold text-slate-800 dark:text-slate-200"
+                      >
+                        Mastodon Post (Hook + Blog Link + Hashtags)
+                      </label>
+                      <span
+                        className={`font-mono font-semibold ${
+                          mastodonCharCount > 500
+                            ? "text-red-600 dark:text-red-400"
+                            : "text-slate-500 dark:text-slate-400"
+                        }`}
+                      >
+                        {mastodonCharCount} / 500
+                      </span>
+                    </div>
+                    <textarea
+                      id="mastodon-hook-textarea"
+                      rows={5}
+                      value={mastodonText}
+                      onChange={(e) => setMastodonText(e.target.value)}
+                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-xs text-slate-900 dark:text-slate-100 leading-relaxed focus:border-indigo-600 focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <span className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-400">
+                      <ImageIcon className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" aria-hidden="true" />
+                      <span>
+                        {article.featuredImageUrl
+                          ? "Featured image will upload as attachment"
+                          : "No featured image (text + link only)"}
+                      </span>
+                    </span>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleGenerateHook("mastodon")}
+                        className="inline-flex items-center gap-1.5 min-h-[38px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
+                      >
+                        {busyAction === "social-draft" ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <Sparkles className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" aria-hidden="true" />
+                        )}
+                        <span>Generate AI Hook</span>
+                      </button>
+
+                      {mastodonConnected ? (
+                        <button
+                          type="button"
+                          disabled={isBusy || mastodonCharCount === 0 || mastodonCharCount > 500}
+                          onClick={handlePostMastodon}
+                          className="inline-flex items-center gap-1.5 min-h-[38px] rounded-xl bg-indigo-600 px-4 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-indigo-700 disabled:opacity-50 cursor-pointer"
+                        >
+                          {busyAction === "mastodon-post" ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                          ) : (
+                            <AtSign className="h-3.5 w-3.5" aria-hidden="true" />
+                          )}
+                          <span>
+                            {article.mastodonPostUrl
+                              ? "Post Again to Mastodon"
+                              : "Publish to Mastodon"}
+                          </span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={onOpenAccounts}
+                          className="inline-flex items-center gap-1.5 min-h-[38px] rounded-xl bg-indigo-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 cursor-pointer"
+                        >
+                          <AtSign className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Connect Mastodon in Accounts</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}
