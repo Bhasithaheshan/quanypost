@@ -341,8 +341,19 @@ export function DashboardClient({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ mode }),
     });
-    const data = (await res.json()) as { article?: ArticleRecord; error?: string };
+    const data = (await res.json()) as {
+      article?: ArticleRecord;
+      error?: string;
+      code?: string;
+    };
     if (!res.ok || !data.article) {
+      if (data.code === "BLOGGER_INVALID_GRANT" || res.status === 401) {
+        setStatus((prev) => ({
+          ...prev,
+          bloggerConnected: false,
+          bloggerConnectionError: data.error,
+        }));
+      }
       throw new Error(data.error ?? "Failed to publish to Blogger.");
     }
     upsertArticle(data.article);

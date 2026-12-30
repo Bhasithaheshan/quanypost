@@ -1,8 +1,37 @@
 import { google } from "googleapis";
-import { getStoredOAuthRefreshToken, saveOAuthRefreshToken } from "./storage";
+import {
+  clearOAuthRefreshToken,
+  getStoredOAuthRefreshToken,
+  saveOAuthRefreshToken,
+} from "./storage";
 import { normalizeBloggerLabels } from "./validation";
 
 const BLOGGER_SCOPE = "https://www.googleapis.com/auth/blogger";
+
+export function isBloggerInvalidGrantError(err: unknown): boolean {
+  if (!err) return false;
+  const parts: string[] = [];
+  if (err instanceof Error) parts.push(err.message);
+  if (typeof err === "object" && err !== null) {
+    const rec = err as Record<string, unknown>;
+    if (typeof rec.code === "string") parts.push(rec.code);
+    const resp = rec.response as Record<string, unknown> | undefined;
+    if (resp?.data && typeof resp.data === "object") {
+      const data = resp.data as Record<string, unknown>;
+      if (typeof data.error === "string") parts.push(data.error);
+      if (typeof data.error_description === "string") parts.push(data.error_description);
+    }
+  }
+  parts.push(String(err));
+  return parts.some((p) => p.toLowerCase().includes("invalid_grant"));
+}
+
+export function formatBloggerError(err: unknown): string {
+  if (isBloggerInvalidGrantError(err)) {
+    return "Blogger OAuth authorization expired (Google 'Testing' apps expire refresh tokens every 7 days). Click 'Reconnect Blogger' to sign in again — and switch your Google Cloud OAuth Consent Screen to 'In production' to prevent 7-day expiry.";
+  }
+  return err instanceof Error ? err.message : "Failed to communicate with Blogger API.";
+}
 
 function getGoogleOAuthConfig() {
   const clientId = process.env.GOOGLE_CLIENT_ID?.trim() ?? "";
@@ -116,11 +145,12 @@ export async function verifyBloggerConnection(): Promise<{
       blogUrl: res.data.url ?? undefined,
     };
   } catch (err) {
-    const message =
-      err instanceof Error ? err.message : "Failed to verify Blogger connection.";
+    if (isBloggerInvalidGrantError(err)) {
+      await clearOAuthRefreshToken();
+    }
     return {
       connected: false,
-      error: message,
+      error: formatBloggerError(err),
     };
   }
 }
@@ -186,66 +216,73 @@ export async function listRecentBloggerPosts(
 export async function publishPostToBlogger(
   params: PublishBloggerParams
 ): Promise<PublishBloggerResult> {
-  const { blogger, blogId } = await getAuthenticatedBloggerClient();
-  const normalizedLabels = normalizeBloggerLabels(
-    params.labels,
-    params.mandatoryLabel,
-    params.requiredLabels ?? []
-  );
+  try {
+    const { blogger, blogId } = await getAuthenticatedBloggerClient();
+    const normalizedLabels = normalizeBloggerLabels(
+      params.labels,
+      params.mandatoryLabel,
+      params.requiredLabels ?? []
+    );
 
-  if (params.existingPostId) {
-    const updated = await blogger.posts.update({
+    if (params.existingPostId) {
+      const updated = await blogger.posts.update({
+        blogId,
+        postId: params.existingPostId,
+        requestBody: {
+          kind: "blogger#post",
+          id: params.existingPostId,
+          title: params.title,
+          content: params.content,
+          labels: normalizedLabels,
+        },
+      });
+
+      let finalPost = updated.data;
+      if (!params.isDraft && params.wasPreviouslyDraft) {
+        const published = await blogger.posts.publish({
+          blogId,
+          postId: params.existingPostId,
+        });
+        finalPost = published.data;
+      } else if (params.isDraft && !params.wasPreviouslyDraft) {
+        const reverted = await blogger.posts.revert({
+          blogId,
+          postId: params.existingPostId,
+        });
+        finalPost = reverted.data;
+      }
+
+      return {
+        postId: finalPost.id ?? params.existingPostId,
+        url: finalPost.url ?? "",
+        status: params.isDraft ? "blogger_draft" : "published",
+      };
+    }
+
+    const inserted = await blogger.posts.insert({
       blogId,
-      postId: params.existingPostId,
+      isDraft: params.isDraft,
       requestBody: {
         kind: "blogger#post",
-        id: params.existingPostId,
         title: params.title,
         content: params.content,
         labels: normalizedLabels,
       },
     });
 
-    let finalPost = updated.data;
-    if (!params.isDraft && params.wasPreviouslyDraft) {
-      const published = await blogger.posts.publish({
-        blogId,
-        postId: params.existingPostId,
-      });
-      finalPost = published.data;
-    } else if (params.isDraft && !params.wasPreviouslyDraft) {
-      const reverted = await blogger.posts.revert({
-        blogId,
-        postId: params.existingPostId,
-      });
-      finalPost = reverted.data;
+    if (!inserted.data.id) {
+      throw new Error("Blogger API did not return a post ID after insert.");
     }
 
     return {
-      postId: finalPost.id ?? params.existingPostId,
-      url: finalPost.url ?? "",
+      postId: inserted.data.id,
+      url: inserted.data.url ?? "",
       status: params.isDraft ? "blogger_draft" : "published",
     };
+  } catch (err) {
+    if (isBloggerInvalidGrantError(err)) {
+      await clearOAuthRefreshToken();
+    }
+    throw new Error(formatBloggerError(err));
   }
-
-  const inserted = await blogger.posts.insert({
-    blogId,
-    isDraft: params.isDraft,
-    requestBody: {
-      kind: "blogger#post",
-      title: params.title,
-      content: params.content,
-      labels: normalizedLabels,
-    },
-  });
-
-  if (!inserted.data.id) {
-    throw new Error("Blogger API did not return a post ID after insert.");
-  }
-
-  return {
-    postId: inserted.data.id,
-    url: inserted.data.url ?? "",
-    status: params.isDraft ? "blogger_draft" : "published",
-  };
 }

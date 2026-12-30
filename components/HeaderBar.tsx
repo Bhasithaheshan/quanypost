@@ -91,7 +91,7 @@ export function HeaderBar({
                 className="inline-flex items-center gap-1.5 min-h-[38px] rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 transition-colors"
               >
                 <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
-                Connect Blogger
+                {status.bloggerConnectionError ? "Reconnect Blogger" : "Connect Blogger"}
               </a>
             )}
           </div>

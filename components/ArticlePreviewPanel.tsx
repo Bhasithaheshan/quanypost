@@ -670,9 +670,19 @@ function ArticlePreviewWorkspace({
         {actionError && (
           <div
             role="alert"
-            className="rounded-xl border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/50 px-4 py-2.5 text-xs font-medium text-red-700 dark:text-red-300"
+            className="rounded-xl border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/50 px-4 py-2.5 text-xs font-medium text-red-700 dark:text-red-300 flex flex-wrap items-center justify-between gap-2"
           >
-            {actionError}
+            <span className="flex-1 min-w-[220px]">{actionError}</span>
+            {(actionError.toLowerCase().includes("invalid_grant") ||
+              actionError.toLowerCase().includes("reconnect blogger") ||
+              actionError.toLowerCase().includes("oauth authorization expired")) && (
+              <a
+                href="/api/auth/google"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700 transition-colors shrink-0"
+              >
+                Reconnect Blogger
+              </a>
+            )}
           </div>
         )}
         {actionSuccess && (

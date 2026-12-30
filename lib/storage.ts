@@ -244,6 +244,8 @@ export async function findDuplicateNewsArticles(
   });
 }
 
+const REVOKED_OAUTH_SENTINEL = "__REVOKED__";
+
 export async function saveOAuthRefreshToken(refreshToken: string): Promise<void> {
   const redis = getRedisClient();
   if (redis) {
@@ -255,18 +257,41 @@ export async function saveOAuthRefreshToken(refreshToken: string): Promise<void>
   await writeLocalStore(store);
 }
 
-export async function getStoredOAuthRefreshToken(): Promise<string | null> {
-  const envToken = process.env.GOOGLE_REFRESH_TOKEN?.trim();
-  if (envToken) return envToken;
-
+export async function clearOAuthRefreshToken(): Promise<void> {
+  const hasEnvToken = Boolean(process.env.GOOGLE_REFRESH_TOKEN?.trim());
   const redis = getRedisClient();
   if (redis) {
-    const stored = await redis.get<string>(OAUTH_TOKEN_KEY);
-    return stored?.trim() || null;
+    if (hasEnvToken) {
+      await redis.set(OAUTH_TOKEN_KEY, REVOKED_OAUTH_SENTINEL);
+    } else {
+      await redis.del(OAUTH_TOKEN_KEY);
+    }
+    return;
+  }
+  const store = await readLocalStore();
+  if (hasEnvToken) {
+    store.googleRefreshToken = REVOKED_OAUTH_SENTINEL;
+  } else {
+    delete store.googleRefreshToken;
+  }
+  await writeLocalStore(store);
+}
+
+export async function getStoredOAuthRefreshToken(): Promise<string | null> {
+  const redis = getRedisClient();
+  if (redis) {
+    const stored = (await redis.get<string>(OAUTH_TOKEN_KEY))?.trim();
+    if (stored === REVOKED_OAUTH_SENTINEL) return null;
+    if (stored) return stored;
+  } else {
+    const store = await readLocalStore();
+    const stored = store.googleRefreshToken?.trim();
+    if (stored === REVOKED_OAUTH_SENTINEL) return null;
+    if (stored) return stored;
   }
 
-  const store = await readLocalStore();
-  return store.googleRefreshToken?.trim() || null;
+  const envToken = process.env.GOOGLE_REFRESH_TOKEN?.trim();
+  return envToken || null;
 }
 
 export async function saveBlueskyAccount(

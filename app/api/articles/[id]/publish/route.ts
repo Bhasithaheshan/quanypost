@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isCurrentRequestAuthenticated } from "@/lib/auth";
-import { publishPostToBlogger } from "@/lib/blogger";
+import { isBloggerInvalidGrantError, publishPostToBlogger } from "@/lib/blogger";
 import { generateBlueskyPostText } from "@/lib/gemini";
 import { buildBloggerArticleHtml } from "@/lib/html-builder";
 import { getArticle, saveArticle } from "@/lib/storage";
@@ -99,12 +99,25 @@ export async function POST(request: NextRequest, { params }: ParamsContext) {
   } catch (err) {
     const message =
       err instanceof Error ? err.message : "Failed to publish to Blogger.";
+    const isAuthExpired =
+      isBloggerInvalidGrantError(err) ||
+      message.toLowerCase().includes("reconnect blogger");
     await saveArticle({
       ...existing,
-      status: existing.bloggerPostId ? existing.status : "failed",
+      status: existing.bloggerPostId
+        ? existing.status
+        : isAuthExpired
+          ? "ready"
+          : "failed",
       errorMessage: message,
       updatedAt: new Date().toISOString(),
     });
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json(
+      {
+        error: message,
+        code: isAuthExpired ? "BLOGGER_INVALID_GRANT" : undefined,
+      },
+      { status: isAuthExpired ? 401 : 500 }
+    );
   }
 }
