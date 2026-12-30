@@ -3,8 +3,10 @@
 import { useRef, useState } from "react";
 import {
   AtSign,
+  Check,
   CheckCircle2,
   Code2,
+  Copy,
   Edit3,
   ExternalLink,
   Eye,
@@ -138,6 +140,7 @@ function ArticlePreviewWorkspace({
   // Optional custom prompt controls
   const [showImagePromptBox, setShowImagePromptBox] = useState(false);
   const [customImagePrompt, setCustomImagePrompt] = useState(article.imagePrompt);
+  const [copiedPrompt, setCopiedPrompt] = useState(false);
 
   // Social promotion text initialized from saved drafts or sensible fallbacks
   const [blueskyText, setBlueskyText] = useState(() => {
@@ -652,19 +655,39 @@ function ArticlePreviewWorkspace({
                   "Click 'Regenerate Image' (requires Gemini billing) or upload an image file directly to Cloudinary."}
               </p>
             </div>
-            <button
-              type="button"
-              disabled={isBusy}
-              onClick={() => fileInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 min-h-[38px] rounded-lg bg-amber-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-50 cursor-pointer shrink-0"
-            >
-              {busyAction === "upload-image" ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-              ) : (
-                <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {article.imagePrompt && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(article.imagePrompt);
+                    setCopiedPrompt(true);
+                    setTimeout(() => setCopiedPrompt(false), 2000);
+                  }}
+                  className="inline-flex items-center gap-1.5 min-h-[38px] rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-semibold text-amber-900 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/50 cursor-pointer"
+                >
+                  {copiedPrompt ? (
+                    <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                  <span>{copiedPrompt ? "Prompt Copied!" : "Copy Image Prompt"}</span>
+                </button>
               )}
-              Upload Image to Cloudinary
-            </button>
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => fileInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 min-h-[38px] rounded-lg bg-amber-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-50 cursor-pointer shrink-0"
+              >
+                {busyAction === "upload-image" ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                Upload Image to Cloudinary
+              </button>
+            </div>
           </div>
         )}
         {actionError && (

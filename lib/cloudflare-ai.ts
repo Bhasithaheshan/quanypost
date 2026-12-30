@@ -169,6 +169,7 @@ function getModelCandidates(preferred?: string): string[] {
     preferred && preferred !== "auto" ? preferred : undefined,
     envModel,
     DEFAULT_CLOUDFLARE_IMAGE_MODEL,
+    "@cf/bytedance/stable-diffusion-xl-lightning",
     "@cf/leonardo/lucid-origin",
     "@cf/stabilityai/stable-diffusion-xl-base-1.0",
   ].filter((m): m is string => Boolean(m));
@@ -179,7 +180,7 @@ function getModelCandidates(preferred?: string): string[] {
  * Cleans Gemini-style negative instruction phrases from image prompts so diffusion
  * models (like FLUX.1 Schnell) don't accidentally render the words "text" or "letters".
  */
-function buildCloudflareImagePrompt(params: {
+export function buildCloudflareImagePrompt(params: {
   toolName: string;
   imagePrompt: string;
   customPrompt?: string;
@@ -211,6 +212,16 @@ function buildCloudflareImagePrompt(params: {
 }
 
 function buildModelRequestBody(model: string, prompt: string): Record<string, unknown> {
+  if (model.includes("stable-diffusion-xl-lightning")) {
+    return {
+      prompt,
+      negative_prompt:
+        "text, letters, words, watermark, signature, logo, blurry, low quality, distorted",
+      width: 1024,
+      height: 576,
+      num_steps: 4,
+    };
+  }
   if (model.includes("lucid-origin")) {
     return {
       prompt,
@@ -230,10 +241,10 @@ function buildModelRequestBody(model: string, prompt: string): Record<string, un
       num_steps: 20,
     };
   }
-  // @cf/black-forest-labs/flux-1-schnell (and default FLUX models)
+  // @cf/black-forest-labs/flux-1-schnell is distilled for 4 steps (saves ~33% neurons vs 6 steps)
   return {
     prompt,
-    steps: 6,
+    steps: 4,
   };
 }
 
