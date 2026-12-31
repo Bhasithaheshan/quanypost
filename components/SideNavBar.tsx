@@ -3,15 +3,12 @@
 import { useState, type ReactNode } from "react";
 import {
   BookOpen,
-  ChevronsLeft,
-  ChevronsRight,
   ExternalLink,
   KeyRound,
   Link2,
   LogOut,
   Newspaper,
   Settings,
-  ShieldCheck,
   Sparkles,
 } from "lucide-react";
 import type { StudioView } from "@/lib/types";
@@ -136,15 +133,6 @@ export function SideNavBar({
                 News Hub Studio
               </span>
             </div>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1 mt-0.5">
-              <ShieldCheck
-                className="h-3 w-3 text-blue-600 dark:text-blue-400 shrink-0"
-                aria-hidden="true"
-              />
-              <span className="truncate">
-                Independent from AlphaPost.io &bull; AI, Financial &amp; USA / UK News
-              </span>
-            </p>
           </div>
         </div>
 
@@ -228,38 +216,23 @@ export function SideNavBar({
               aria-expanded={!collapsed}
               aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
               title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-              className="h-8 w-8 rounded-lg border border-transparent flex items-center justify-center text-slate-500 dark:text-slate-400 hover:border-slate-200 dark:hover:border-slate-800 hover:bg-slate-100 dark:hover:bg-white/[0.06] hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer shrink-0"
+              className="h-9 w-9 rounded-full flex items-center justify-center bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer shrink-0"
             >
-              {collapsed ? (
-                <ChevronsRight className="h-4 w-4" aria-hidden="true" />
-              ) : (
-                <ChevronsLeft className="h-4 w-4" aria-hidden="true" />
-              )}
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="h-[18px] w-[18px]"
+                aria-hidden="true"
+              >
+                <rect x="4" y="4" width="16" height="16" rx="4.5" />
+                <line x1="9" y1="8.5" x2="9" y2="15.5" />
+              </svg>
             </button>
           </div>
-
-          {!collapsed && (
-            <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400 flex items-start gap-1.5">
-              <ShieldCheck
-                className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5"
-                aria-hidden="true"
-              />
-              <span>
-                Independent from AlphaPost.io &bull; Publishes{" "}
-                <strong className="font-semibold text-slate-700 dark:text-slate-200">
-                  AI News
-                </strong>
-                ,{" "}
-                <strong className="font-semibold text-slate-700 dark:text-slate-200">
-                  Financial News
-                </strong>{" "}
-                &amp;{" "}
-                <strong className="font-semibold text-slate-700 dark:text-slate-200">
-                  USA / UK News
-                </strong>
-              </span>
-            </p>
-          )}
         </div>
 
         {/* MAIN MENU Section — Standalone Buttons Only */}
