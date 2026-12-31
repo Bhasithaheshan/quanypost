@@ -443,6 +443,41 @@ export function DashboardClient({
     upsertArticle(data.article);
   }
 
+  async function handleBroadcastSocial(
+    id: string,
+    platforms: Array<"bluesky" | "facebook" | "mastodon" | "telegram">
+  ): Promise<
+    Array<{
+      platform: "bluesky" | "facebook" | "mastodon" | "telegram";
+      ok: boolean;
+      postUrl?: string;
+      error?: string;
+    }>
+  > {
+    const res = await fetch(`/api/articles/${id}/broadcast-social`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ platforms }),
+    });
+    const data = (await res.json()) as {
+      article?: ArticleRecord;
+      results?: Array<{
+        platform: "bluesky" | "facebook" | "mastodon" | "telegram";
+        ok: boolean;
+        postUrl?: string;
+        error?: string;
+      }>;
+      error?: string;
+    };
+    if (!res.ok || !data.results) {
+      throw new Error(data.error ?? "Failed to share article to social accounts.");
+    }
+    if (data.article) {
+      upsertArticle(data.article);
+    }
+    return data.results;
+  }
+
   async function handleDeleteArticle(id: string) {
     const res = await fetch(`/api/articles/${id}`, { method: "DELETE" });
     if (!res.ok) return;
@@ -667,6 +702,7 @@ export function DashboardClient({
                     onPostToMastodon={handlePostToMastodon}
                     onPostToFacebook={handlePostToFacebook}
                     onPostToTelegram={handlePostToTelegram}
+                    onBroadcastSocial={handleBroadcastSocial}
                   />
 
                   {/* Article History */}

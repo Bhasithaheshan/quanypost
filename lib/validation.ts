@@ -306,6 +306,21 @@ export const socialDraftSchema = z.object({
   platform: z.enum(["bluesky", "mastodon", "facebook", "telegram"]),
 });
 
+export const broadcastSocialSchema = z.object({
+  platforms: z
+    .array(z.enum(["bluesky", "facebook", "mastodon", "telegram"]))
+    .min(1, "Select at least one social platform.")
+    .max(4),
+  texts: z
+    .object({
+      bluesky: z.string().trim().max(1000).optional(),
+      facebook: z.string().trim().max(2500).optional(),
+      mastodon: z.string().trim().max(500).optional(),
+      telegram: z.string().trim().max(1024).optional(),
+    })
+    .optional(),
+});
+
 export const addGeminiApiKeySchema = z.object({
   provider: z.literal("gemini"),
   label: z.string().trim().max(50, "Label must be 50 characters or less.").optional(),

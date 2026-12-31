@@ -68,6 +68,17 @@ interface ArticlePreviewPanelProps {
   onPostToMastodon: (id: string, text: string) => Promise<void>;
   onPostToFacebook: (id: string, text: string) => Promise<void>;
   onPostToTelegram: (id: string, text?: string) => Promise<void>;
+  onBroadcastSocial: (
+    id: string,
+    platforms: SocialPlatformTab[]
+  ) => Promise<
+    Array<{
+      platform: SocialPlatformTab;
+      ok: boolean;
+      postUrl?: string;
+      error?: string;
+    }>
+  >;
 }
 
 type PreviewTab = "preview" | "edit" | "seo";
@@ -125,12 +136,21 @@ function ArticlePreviewWorkspace({
   onPostToMastodon,
   onPostToFacebook,
   onPostToTelegram,
+  onBroadcastSocial,
 }: Omit<ArticlePreviewPanelProps, "article"> & { article: ArticleRecord }) {
   const [activeTab, setActiveTab] = useState<PreviewTab>("preview");
   const [socialTab, setSocialTab] = useState<SocialPlatformTab>("bluesky");
-  const [alsoPostToTelegram, setAlsoPostToTelegram] = useState(
-    Boolean(telegramConnected && !article.telegramPostUrl)
-  );
+  const [sharePlatforms, setSharePlatforms] = useState<{
+    bluesky: boolean;
+    facebook: boolean;
+    mastodon: boolean;
+    telegram: boolean;
+  }>({
+    bluesky: Boolean(blueskyConnected && !article.blueskyPostUrl),
+    facebook: Boolean(facebookConnected && !article.facebookPostUrl),
+    mastodon: Boolean(mastodonConnected && !article.mastodonPostUrl),
+    telegram: Boolean(telegramConnected && !article.telegramPostUrl),
+  });
   const [busyAction, setBusyAction] = useState<
     | null
     | "regen-article"
@@ -342,21 +362,62 @@ function ArticlePreviewWorkspace({
     try {
       await onPublishToBlogger(article.id, mode);
 
-      if (mode === "publish" && telegramConnected && alsoPostToTelegram) {
-        try {
-          await onPostToTelegram(article.id);
-          setActionSuccess(
-            `Article published live to Quant Post under ${mandatoryLabel} and shared to Telegram (${telegramChannelName || "Channel"})!`
-          );
-        } catch (tgErr) {
-          const tgMsg =
-            tgErr instanceof Error ? tgErr.message : "Telegram broadcast failed.";
-          setActionSuccess(
-            `Article published live to Quant Post under ${mandatoryLabel}!`
-          );
-          setActionError(`Published to Blogger, but Telegram share failed: ${tgMsg}`);
+      if (mode === "publish") {
+        const targetPlatforms: SocialPlatformTab[] = [];
+        if (blueskyConnected && sharePlatforms.bluesky) targetPlatforms.push("bluesky");
+        if (facebookConnected && sharePlatforms.facebook) targetPlatforms.push("facebook");
+        if (mastodonConnected && sharePlatforms.mastodon) targetPlatforms.push("mastodon");
+        if (telegramConnected && sharePlatforms.telegram) targetPlatforms.push("telegram");
+
+        if (targetPlatforms.length > 0) {
+          const platformNames: Record<SocialPlatformTab, string> = {
+            bluesky: "Bluesky",
+            facebook: "Facebook Page",
+            mastodon: "Mastodon",
+            telegram: "Telegram",
+          };
+
+          try {
+            const results = await onBroadcastSocial(article.id, targetPlatforms);
+            const succeeded = results
+              .filter((r) => r.ok)
+              .map((r) => platformNames[r.platform]);
+            const failed = results.filter((r) => !r.ok);
+
+            if (succeeded.length > 0) {
+              setActionSuccess(
+                `Published live to Quant Post under ${mandatoryLabel} and shared to: ${succeeded.join(", ")}!`
+              );
+            } else {
+              setActionSuccess(
+                `Article published live to Quant Post under ${mandatoryLabel}!`
+              );
+            }
+
+            if (failed.length > 0) {
+              const failSummary = failed
+                .map((f) => `${platformNames[f.platform]}: ${f.error ?? "Failed"}`)
+                .join(" | ");
+              setActionError(
+                `Published to Blogger${
+                  succeeded.length > 0 ? ` (${succeeded.join(", ")})` : ""
+                }, but some social shares failed — ${failSummary}`
+              );
+            }
+          } catch (socialErr) {
+            const msg =
+              socialErr instanceof Error
+                ? socialErr.message
+                : "Social broadcast failed.";
+            setActionSuccess(
+              `Article published live to Quant Post under ${mandatoryLabel}!`
+            );
+            setActionError(
+              `Published to Blogger, but social sharing failed: ${msg}`
+            );
+          }
+          return;
         }
-        return;
       }
 
       setActionSuccess(
@@ -1693,21 +1754,146 @@ function ArticlePreviewWorkspace({
           </p>
         </div>
 
-        {telegramConnected && (
-          <label className="mt-4 flex items-start gap-2.5 rounded-xl border border-cyan-200 dark:border-cyan-800/80 bg-cyan-50/70 dark:bg-cyan-950/30 p-3 text-xs text-slate-800 dark:text-slate-200 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={alsoPostToTelegram}
-              onChange={(e) => setAlsoPostToTelegram(e.target.checked)}
-              className="mt-0.5 h-4 w-4 rounded border-slate-300 text-cyan-600 focus:ring-cyan-500"
-            />
-            <span>
-              <strong>Also share to Telegram ({telegramChannelName || "Channel"})</strong>
-              <span className="block text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
-                Automatically sends cover image, summary, and live Blogger link to your Telegram channel right after publishing.
+        {(blueskyConnected ||
+          facebookConnected ||
+          mastodonConnected ||
+          telegramConnected) && (
+          <div className="mt-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950/60 p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                Also Share to Connected Accounts
+              </p>
+              <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                With image, hook &amp; blog URL
               </span>
-            </span>
-          </label>
+            </div>
+
+            <div className="space-y-1.5">
+              {blueskyConnected && (
+                <label className="flex items-center justify-between gap-2 rounded-lg border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2 text-xs cursor-pointer">
+                  <span className="flex items-center gap-2 min-w-0">
+                    <input
+                      type="checkbox"
+                      checked={sharePlatforms.bluesky}
+                      onChange={(e) =>
+                        setSharePlatforms((prev) => ({
+                          ...prev,
+                          bluesky: e.target.checked,
+                        }))
+                      }
+                      className="h-4 w-4 rounded border-slate-300 text-sky-600 focus:ring-sky-500"
+                    />
+                    <span className="font-semibold text-slate-800 dark:text-slate-100">
+                      Bluesky
+                    </span>
+                    {blueskyHandle && (
+                      <span className="text-slate-500 dark:text-slate-400 truncate">
+                        (@{blueskyHandle})
+                      </span>
+                    )}
+                  </span>
+                  {article.blueskyPostUrl && (
+                    <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 shrink-0">
+                      Already posted
+                    </span>
+                  )}
+                </label>
+              )}
+
+              {facebookConnected && (
+                <label className="flex items-center justify-between gap-2 rounded-lg border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2 text-xs cursor-pointer">
+                  <span className="flex items-center gap-2 min-w-0">
+                    <input
+                      type="checkbox"
+                      checked={sharePlatforms.facebook}
+                      onChange={(e) =>
+                        setSharePlatforms((prev) => ({
+                          ...prev,
+                          facebook: e.target.checked,
+                        }))
+                      }
+                      className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                    />
+                    <span className="font-semibold text-slate-800 dark:text-slate-100">
+                      Facebook Page
+                    </span>
+                    {facebookPageName && (
+                      <span className="text-slate-500 dark:text-slate-400 truncate">
+                        ({facebookPageName})
+                      </span>
+                    )}
+                  </span>
+                  {article.facebookPostUrl && (
+                    <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 shrink-0">
+                      Already posted
+                    </span>
+                  )}
+                </label>
+              )}
+
+              {mastodonConnected && (
+                <label className="flex items-center justify-between gap-2 rounded-lg border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2 text-xs cursor-pointer">
+                  <span className="flex items-center gap-2 min-w-0">
+                    <input
+                      type="checkbox"
+                      checked={sharePlatforms.mastodon}
+                      onChange={(e) =>
+                        setSharePlatforms((prev) => ({
+                          ...prev,
+                          mastodon: e.target.checked,
+                        }))
+                      }
+                      className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                    />
+                    <span className="font-semibold text-slate-800 dark:text-slate-100">
+                      Mastodon
+                    </span>
+                    {mastodonHandle && (
+                      <span className="text-slate-500 dark:text-slate-400 truncate">
+                        ({mastodonHandle})
+                      </span>
+                    )}
+                  </span>
+                  {article.mastodonPostUrl && (
+                    <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 shrink-0">
+                      Already posted
+                    </span>
+                  )}
+                </label>
+              )}
+
+              {telegramConnected && (
+                <label className="flex items-center justify-between gap-2 rounded-lg border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2 text-xs cursor-pointer">
+                  <span className="flex items-center gap-2 min-w-0">
+                    <input
+                      type="checkbox"
+                      checked={sharePlatforms.telegram}
+                      onChange={(e) =>
+                        setSharePlatforms((prev) => ({
+                          ...prev,
+                          telegram: e.target.checked,
+                        }))
+                      }
+                      className="h-4 w-4 rounded border-slate-300 text-cyan-600 focus:ring-cyan-500"
+                    />
+                    <span className="font-semibold text-slate-800 dark:text-slate-100">
+                      Telegram
+                    </span>
+                    {telegramChannelName && (
+                      <span className="text-slate-500 dark:text-slate-400 truncate">
+                        ({telegramChannelName})
+                      </span>
+                    )}
+                  </span>
+                  {article.telegramPostUrl && (
+                    <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 shrink-0">
+                      Already posted
+                    </span>
+                  )}
+                </label>
+              )}
+            </div>
+          </div>
         )}
 
         <div className="mt-6 flex flex-wrap justify-end gap-2">
