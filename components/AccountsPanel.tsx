@@ -11,6 +11,7 @@ import {
   HelpCircle,
   Link2,
   Loader2,
+  Send,
   Share2,
   Sparkles,
   Trash2,
@@ -19,9 +20,10 @@ import type {
   BlueskyAccountPublic,
   FacebookPagePublic,
   MastodonAccountPublic,
+  TelegramChannelPublic,
 } from "@/lib/types";
 
-type SocialPlatformTab = "bluesky" | "facebook" | "mastodon";
+type SocialPlatformTab = "bluesky" | "facebook" | "mastodon" | "telegram";
 
 interface AccountsPanelProps {
   account: BlueskyAccountPublic | null;
@@ -33,6 +35,9 @@ interface AccountsPanelProps {
   facebookPage: FacebookPagePublic | null;
   onFacebookConnected: (page: FacebookPagePublic) => void;
   onFacebookDisconnected: () => void;
+  telegramChannel: TelegramChannelPublic | null;
+  onTelegramConnected: (channel: TelegramChannelPublic) => void;
+  onTelegramDisconnected: () => void;
 }
 
 export function BlueskyButterflyIcon({ className }: { className?: string }) {
@@ -58,6 +63,9 @@ export function AccountsPanel({
   facebookPage,
   onFacebookConnected,
   onFacebookDisconnected,
+  telegramChannel,
+  onTelegramConnected,
+  onTelegramDisconnected,
 }: AccountsPanelProps) {
   const [selectedPlatform, setSelectedPlatform] =
     useState<SocialPlatformTab>("bluesky");
@@ -91,6 +99,19 @@ export function AccountsPanel({
   const [isDisconnectingMastodon, setIsDisconnectingMastodon] = useState(false);
   const [mastodonError, setMastodonError] = useState("");
   const [mastodonSuccess, setMastodonSuccess] = useState("");
+
+  // Telegram Channel form state
+  const [tgChatId, setTgChatId] = useState(
+    telegramChannel?.channelUsername
+      ? `@${telegramChannel.channelUsername}`
+      : telegramChannel?.chatId ?? ""
+  );
+  const [tgBotToken, setTgBotToken] = useState("");
+  const [showTgToken, setShowTgToken] = useState(false);
+  const [isSubmittingTg, setIsSubmittingTg] = useState(false);
+  const [isDisconnectingTg, setIsDisconnectingTg] = useState(false);
+  const [tgError, setTgError] = useState("");
+  const [tgSuccess, setTgSuccess] = useState("");
 
   async function handleConnectBluesky(e: React.FormEvent) {
     e.preventDefault();
@@ -270,8 +291,74 @@ export function AccountsPanel({
     }
   }
 
+  async function handleConnectTelegram(e: React.FormEvent) {
+    e.preventDefault();
+    setTgError("");
+    setTgSuccess("");
+    setIsSubmittingTg(true);
+
+    try {
+      const res = await fetch("/api/accounts/telegram", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          botToken: tgBotToken.trim(),
+          chatId: tgChatId.trim(),
+        }),
+      });
+      const json = (await res.json()) as {
+        channel?: TelegramChannelPublic;
+        error?: string;
+      };
+      if (!res.ok || !json.channel) {
+        throw new Error(json.error ?? "Failed to connect Telegram channel.");
+      }
+
+      setTgBotToken("");
+      setTgChatId(
+        json.channel.channelUsername
+          ? `@${json.channel.channelUsername}`
+          : json.channel.chatId
+      );
+      onTelegramConnected(json.channel);
+      setTgSuccess(
+        `Connected Telegram channel "${json.channel.channelTitle}" successfully!`
+      );
+    } catch (err) {
+      setTgError(
+        err instanceof Error ? err.message : "Could not connect Telegram."
+      );
+    } finally {
+      setIsSubmittingTg(false);
+    }
+  }
+
+  async function handleDisconnectTelegram() {
+    setTgError("");
+    setTgSuccess("");
+    setIsDisconnectingTg(true);
+    try {
+      const res = await fetch("/api/accounts/telegram", { method: "DELETE" });
+      if (!res.ok) {
+        const json = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(json.error ?? "Failed to disconnect Telegram channel.");
+      }
+      onTelegramDisconnected();
+      setTgSuccess("Telegram channel disconnected.");
+    } catch (err) {
+      setTgError(
+        err instanceof Error ? err.message : "Could not disconnect Telegram."
+      );
+    } finally {
+      setIsDisconnectingTg(false);
+    }
+  }
+
   const totalConnected =
-    (account ? 1 : 0) + (facebookPage ? 1 : 0) + (mastodonAccount ? 1 : 0);
+    (account ? 1 : 0) +
+    (facebookPage ? 1 : 0) +
+    (mastodonAccount ? 1 : 0) +
+    (telegramChannel ? 1 : 0);
 
   return (
     <div className="space-y-6">
@@ -297,13 +384,13 @@ export function AccountsPanel({
               Connected Accounts:
             </span>
             <span className="text-sm font-bold text-blue-600 dark:text-blue-400">
-              {totalConnected} / 3
+              {totalConnected} / 4
             </span>
           </div>
         </div>
 
         {/* Platform Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 mt-6">
           {/* Bluesky Card */}
           <div
             onClick={() => setSelectedPlatform("bluesky")}
@@ -490,6 +577,72 @@ export function AccountsPanel({
                 {selectedPlatform === "mastodon"
                   ? "Setup Open Below"
                   : "Connect Mastodon"}
+              </button>
+            )}
+          </div>
+
+          {/* Telegram Channel Card */}
+          <div
+            onClick={() => setSelectedPlatform("telegram")}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                setSelectedPlatform("telegram");
+              }
+            }}
+            className={`rounded-2xl border p-5 flex flex-col justify-between gap-4 transition-all cursor-pointer ${
+              selectedPlatform === "telegram"
+                ? "border-cyan-500 ring-2 ring-cyan-500/20 bg-cyan-50/40 dark:bg-cyan-950/20"
+                : "border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 hover:border-cyan-300 dark:hover:border-cyan-700"
+            }`}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="h-12 w-12 rounded-2xl bg-gradient-to-br from-cyan-500 to-sky-600 text-white flex items-center justify-center shadow-sm shrink-0">
+                  <Send className="h-5 w-5" aria-hidden="true" />
+                </div>
+                <div>
+                  <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                    Telegram Channel
+                  </h2>
+                  {telegramChannel ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 mt-0.5">
+                      <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                      Connected
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center rounded-full bg-cyan-50 dark:bg-cyan-950/60 border border-cyan-200 dark:border-cyan-800 px-2 py-0.5 text-[11px] font-semibold text-cyan-700 dark:text-cyan-300 mt-0.5">
+                      Click for Setup Guide
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+              Broadcast articles with cover image &amp; Read Article button directly to your public Telegram Channel via Bot API.
+            </p>
+
+            {telegramChannel ? (
+              <div className="rounded-xl border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/70 dark:bg-emerald-950/30 px-3 py-2 text-xs font-semibold text-emerald-800 dark:text-emerald-200 truncate">
+                {telegramChannel.channelUsername
+                  ? `@${telegramChannel.channelUsername}`
+                  : telegramChannel.channelTitle}
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setSelectedPlatform("telegram");
+                }}
+                className="w-full min-h-[40px] rounded-xl bg-cyan-600 px-4 py-2 text-xs font-semibold text-white hover:bg-cyan-700 transition-colors cursor-pointer"
+              >
+                {selectedPlatform === "telegram"
+                  ? "Setup Open Below"
+                  : "Connect Telegram"}
               </button>
             )}
           </div>
@@ -1012,6 +1165,159 @@ export function AccountsPanel({
             </div>
           </>
         )}
+
+        {selectedPlatform === "telegram" && (
+          <>
+            <div className="lg:col-span-7 rounded-2xl border border-cyan-200 dark:border-cyan-900/70 bg-white dark:bg-slate-900 p-6 shadow-sm">
+              <div className="flex items-center justify-between gap-2 mb-4">
+                <div>
+                  <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                    Connect Telegram Public Channel
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Posts your featured image, hook summary, and clickable Blogger article button automatically. Bot Token is AES-256-GCM encrypted.
+                  </p>
+                </div>
+                {telegramChannel && (
+                  <button
+                    type="button"
+                    disabled={isDisconnectingTg}
+                    onClick={handleDisconnectTelegram}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 px-3 py-1.5 text-xs font-semibold text-red-700 dark:text-red-300 hover:bg-red-100 transition-colors disabled:opacity-50 cursor-pointer"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{isDisconnectingTg ? "Disconnecting..." : "Disconnect"}</span>
+                  </button>
+                )}
+              </div>
+
+              {tgError && (
+                <div className="mb-4 rounded-xl border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 p-3 flex items-start gap-2 text-xs text-red-700 dark:text-red-300">
+                  <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>{tgError}</span>
+                </div>
+              )}
+
+              {tgSuccess && (
+                <div className="mb-4 rounded-xl border border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/40 p-3 flex items-start gap-2 text-xs text-emerald-700 dark:text-emerald-300">
+                  <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>{tgSuccess}</span>
+                </div>
+              )}
+
+              <form onSubmit={handleConnectTelegram} className="space-y-4">
+                <div>
+                  <label
+                    htmlFor="tg-chat-id"
+                    className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5"
+                  >
+                    Public Channel @username or Chat ID <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    id="tg-chat-id"
+                    type="text"
+                    required
+                    value={tgChatId}
+                    onChange={(e) => setTgChatId(e.target.value)}
+                    placeholder="@aibeyond (or https://t.me/aibeyond or -100...)"
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:border-cyan-500 focus:outline-none focus:ring-2 focus:ring-cyan-500/20"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="tg-bot-token"
+                    className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5"
+                  >
+                    Telegram Bot Token <span className="text-red-500">*</span>
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="tg-bot-token"
+                      type={showTgToken ? "text" : "password"}
+                      required
+                      value={tgBotToken}
+                      onChange={(e) => setTgBotToken(e.target.value)}
+                      placeholder="123456789:ABCdefGHIjklMNOpqrsTUVwxyz"
+                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 pr-10 text-sm font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:border-cyan-500 focus:outline-none focus:ring-2 focus:ring-cyan-500/20"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowTgToken((v) => !v)}
+                      aria-label={showTgToken ? "Hide Bot Token" : "Show Bot Token"}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                    >
+                      {showTgToken ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={isSubmittingTg}
+                  className="inline-flex items-center justify-center gap-2 min-h-[44px] rounded-xl bg-cyan-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-cyan-700 transition-colors disabled:opacity-60 cursor-pointer"
+                >
+                  {isSubmittingTg ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                      <span>Verifying Bot &amp; Channel...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="h-4 w-4" aria-hidden="true" />
+                      <span>
+                        {telegramChannel
+                          ? "Update Telegram Connection"
+                          : "Verify & Connect Telegram"}
+                      </span>
+                    </>
+                  )}
+                </button>
+              </form>
+            </div>
+
+            <div className="lg:col-span-5 rounded-2xl border border-cyan-200/80 dark:border-cyan-900/70 bg-slate-50/70 dark:bg-slate-900 p-6 shadow-sm space-y-4">
+              <div className="flex items-center gap-2">
+                <HelpCircle className="h-4 w-4 text-cyan-600 dark:text-cyan-400" aria-hidden="true" />
+                <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  Step-by-Step: Connect Telegram Channel
+                </h2>
+              </div>
+
+              <ol className="space-y-2.5 text-xs text-slate-600 dark:text-slate-300 leading-relaxed list-decimal list-inside">
+                <li>
+                  <strong>Create Bot:</strong> Open{" "}
+                  <a
+                    href="https://t.me/BotFather"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-semibold text-cyan-600 dark:text-cyan-400 hover:underline"
+                  >
+                    @BotFather
+                  </a>{" "}
+                  in Telegram, send <code className="px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 font-mono">/newbot</code>, give it a name (e.g. <em>AI &amp; Beyond Poster</em>), and copy the <strong>HTTP API Bot Token</strong>.
+                </li>
+                <li>
+                  <strong>Add Bot as Channel Admin:</strong> Open your <strong>AI &amp; Beyond</strong> Telegram Channel &rarr; <strong>Administrators &rarr; Add Admin</strong>.
+                </li>
+                <li>
+                  Search for your new bot&apos;s <code className="font-mono">@username</code> and grant it the <strong>Post Messages</strong> permission.
+                </li>
+                <li>
+                  Enter your public channel handle (e.g.{" "}
+                  <code className="px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 font-mono">
+                    @yourchannel
+                  </code>
+                  ) and Bot Token on the left, then click <strong>Verify &amp; Connect Telegram</strong>!
+                </li>
+              </ol>
+
+              <div className="rounded-xl border border-cyan-200 dark:border-cyan-800/70 bg-cyan-50/70 dark:bg-cyan-950/30 p-3 text-[11px] text-cyan-800 dark:text-cyan-200 leading-relaxed">
+                <strong>100% Free &amp; Instant:</strong> Telegram Bot API is free with no token expiry and includes a clickable <em>Read Full Article</em> button under each post.
+              </div>
+            </div>
+          </>
+        )}
       </div>
 
       {/* Connected Accounts List */}
@@ -1148,6 +1454,50 @@ export function AccountsPanel({
                     type="button"
                     disabled={isDisconnectingMastodon}
                     onClick={handleDisconnectMastodon}
+                    className="inline-flex items-center gap-1 rounded-lg border border-red-200 dark:border-red-900 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-semibold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 cursor-pointer"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Disconnect</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {telegramChannel && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/50 px-4 py-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-cyan-600 text-white text-xs font-bold shrink-0">
+                    TG
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+                      {telegramChannel.channelTitle}
+                    </p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                      Telegram Channel &bull;{" "}
+                      {telegramChannel.channelUsername
+                        ? `@${telegramChannel.channelUsername}`
+                        : `Chat ID: ${telegramChannel.chatId}`}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  {telegramChannel.channelUrl && (
+                    <a
+                      href={telegramChannel.channelUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                    >
+                      <span>Open Channel</span>
+                      <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    disabled={isDisconnectingTg}
+                    onClick={handleDisconnectTelegram}
                     className="inline-flex items-center gap-1 rounded-lg border border-red-200 dark:border-red-900 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-semibold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 cursor-pointer"
                   >
                     <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />

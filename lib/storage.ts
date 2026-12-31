@@ -8,6 +8,7 @@ import type {
   FacebookPageStored,
   GeminiApiKeyStored,
   MastodonAccountStored,
+  TelegramChannelStored,
 } from "./types";
 
 const ARTICLES_KEY = "ai_beyond:ai_tools:articles";
@@ -15,6 +16,7 @@ const OAUTH_TOKEN_KEY = "ai_beyond:ai_tools:google_refresh_token";
 const BLUESKY_ACCOUNT_KEY = "ai_beyond:ai_tools:bluesky_account";
 const MASTODON_ACCOUNT_KEY = "ai_beyond:ai_tools:mastodon_account";
 const FACEBOOK_PAGE_KEY = "ai_beyond:ai_tools:facebook_page";
+const TELEGRAM_CHANNEL_KEY = "ai_beyond:ai_tools:telegram_channel";
 const GEMINI_KEYS_STORAGE_KEY = "ai_beyond:ai_tools:gemini_api_keys";
 const CLOUDFLARE_ACCOUNTS_STORAGE_KEY = "ai_beyond:ai_tools:cloudflare_ai_accounts";
 
@@ -24,6 +26,7 @@ interface LocalStoreData {
   blueskyAccount?: BlueskyAccountStored;
   mastodonAccount?: MastodonAccountStored;
   facebookPage?: FacebookPageStored;
+  telegramChannel?: TelegramChannelStored;
   geminiApiKeys?: GeminiApiKeyStored[];
   cloudflareAccounts?: CloudflareCredentialStored[];
 }
@@ -92,6 +95,12 @@ async function readLocalStore(): Promise<LocalStoreData> {
         typeof parsed.facebookPage.pageId === "string" &&
         typeof parsed.facebookPage.pageAccessTokenEncrypted === "string"
           ? parsed.facebookPage
+          : undefined,
+      telegramChannel:
+        parsed.telegramChannel &&
+        typeof parsed.telegramChannel.chatId === "string" &&
+        typeof parsed.telegramChannel.botTokenEncrypted === "string"
+          ? parsed.telegramChannel
           : undefined,
       geminiApiKeys: Array.isArray(parsed.geminiApiKeys)
         ? parsed.geminiApiKeys
@@ -393,6 +402,40 @@ export async function deleteFacebookPage(): Promise<void> {
   }
   const store = await readLocalStore();
   delete store.facebookPage;
+  await writeLocalStore(store);
+}
+
+export async function saveTelegramChannel(
+  channel: TelegramChannelStored
+): Promise<void> {
+  const redis = getRedisClient();
+  if (redis) {
+    await redis.set(TELEGRAM_CHANNEL_KEY, channel);
+    return;
+  }
+  const store = await readLocalStore();
+  store.telegramChannel = channel;
+  await writeLocalStore(store);
+}
+
+export async function getTelegramChannel(): Promise<TelegramChannelStored | null> {
+  const redis = getRedisClient();
+  if (redis) {
+    const stored = await redis.get<TelegramChannelStored>(TELEGRAM_CHANNEL_KEY);
+    return stored && stored.chatId && stored.botTokenEncrypted ? stored : null;
+  }
+  const store = await readLocalStore();
+  return store.telegramChannel ?? null;
+}
+
+export async function deleteTelegramChannel(): Promise<void> {
+  const redis = getRedisClient();
+  if (redis) {
+    await redis.del(TELEGRAM_CHANNEL_KEY);
+    return;
+  }
+  const store = await readLocalStore();
+  delete store.telegramChannel;
   await writeLocalStore(store);
 }
 

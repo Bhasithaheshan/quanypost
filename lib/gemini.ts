@@ -14,6 +14,7 @@ import {
 } from "./bluesky";
 import { buildFallbackFacebookText } from "./facebook";
 import { buildFallbackMastodonText } from "./mastodon";
+import { buildFallbackTelegramText } from "./telegram";
 import type { ArticleRecord } from "./types";
 import { decryptSecret } from "./crypto";
 import { listStoredGeminiKeys } from "./storage";
@@ -1490,7 +1491,7 @@ export async function generateNewsArticleAndSeo(params: {
   };
 }
 
-export type SocialPlatform = "bluesky" | "mastodon" | "facebook";
+export type SocialPlatform = "bluesky" | "mastodon" | "facebook" | "telegram";
 
 /**
  * Crafts a high-converting social post tailored for US & UK readers:
@@ -1553,6 +1554,16 @@ export async function generateSocialPostText(
       styleRule:
         "Output ONLY a crisp 1-line hook followed by a short 2-3 sentence editorial summary designed to spark conversation and clicks",
       fallback: () => buildFallbackFacebookText(article),
+    },
+    telegram: {
+      label: "Telegram Channel",
+      maxTotal: 950,
+      urlBlock: blogUrl
+        ? `\n\n${isTool ? "Read the full guide & tutorial" : "Read the full report on Quant Post"}:\n${blogUrl}`
+        : "",
+      styleRule:
+        "Output ONLY a punchy headline hook followed by 2-3 concise bullet-style or editorial takeaway sentences for Telegram subscribers",
+      fallback: () => buildFallbackTelegramText(article),
     },
   };
 

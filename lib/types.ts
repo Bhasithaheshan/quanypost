@@ -142,6 +142,10 @@ export interface ArticleRecord {
   facebookPostId?: string;
   facebookPostUrl?: string;
   facebookPostedAt?: string;
+  telegramPostText?: string;
+  telegramMessageId?: string;
+  telegramPostUrl?: string;
+  telegramPostedAt?: string;
   errorMessage?: string;
   createdAt: string;
   updatedAt: string;
@@ -184,6 +188,19 @@ export interface FacebookPagePublic {
 
 export interface FacebookPageStored extends FacebookPagePublic {
   pageAccessTokenEncrypted: string;
+}
+
+export interface TelegramChannelPublic {
+  chatId: string;
+  channelTitle: string;
+  channelUsername?: string;
+  channelUrl?: string;
+  botUsername?: string;
+  connectedAt: string;
+}
+
+export interface TelegramChannelStored extends TelegramChannelPublic {
+  botTokenEncrypted: string;
 }
 
 export interface GeminiApiKeyPublic {
@@ -269,6 +286,8 @@ export interface SystemStatus {
   mastodonHandle?: string;
   facebookConnected: boolean;
   facebookPageName?: string;
+  telegramConnected: boolean;
+  telegramChannelName?: string;
   storageBackend: "upstash-redis" | "local-file" | "ephemeral-tmp";
   storageWarning?: string;
 }

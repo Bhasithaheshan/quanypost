@@ -277,8 +277,33 @@ export const postFacebookSchema = z.object({
     .max(2500, "Facebook post text must be 2,500 characters or fewer."),
 });
 
+export const connectTelegramSchema = z.object({
+  botToken: z
+    .string()
+    .trim()
+    .min(25, "Enter your Telegram Bot Token from @BotFather.")
+    .max(200)
+    .refine(
+      (val) => /^\d+:[A-Za-z0-9_-]{20,}$/.test(val),
+      "Telegram Bot Token format should look like 123456789:ABCdefGHIjklMNO..."
+    ),
+  chatId: z
+    .string()
+    .trim()
+    .min(3, "Enter your Channel @username or numeric Chat ID (-100...).")
+    .max(150),
+});
+
+export const postTelegramSchema = z.object({
+  text: z
+    .string()
+    .trim()
+    .min(10, "Telegram post text must be at least 10 characters.")
+    .max(1024, "Telegram photo caption must be 1,024 characters or fewer."),
+});
+
 export const socialDraftSchema = z.object({
-  platform: z.enum(["bluesky", "mastodon", "facebook"]),
+  platform: z.enum(["bluesky", "mastodon", "facebook", "telegram"]),
 });
 
 export const addGeminiApiKeySchema = z.object({

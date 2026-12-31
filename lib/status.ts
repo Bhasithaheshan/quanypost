@@ -8,6 +8,7 @@ import {
   getFacebookPage,
   getMastodonAccount,
   getStorageInfo,
+  getTelegramChannel,
 } from "./storage";
 import type { SystemStatus } from "./types";
 
@@ -19,6 +20,7 @@ export async function getSystemStatus(
     blueskyAccount,
     mastodonAccount,
     facebookPage,
+    telegramChannel,
     geminiKeyCount,
     cloudflareCreds,
   ] = await Promise.all([
@@ -26,6 +28,7 @@ export async function getSystemStatus(
     getBlueskyAccount(),
     getMastodonAccount(),
     getFacebookPage(),
+    getTelegramChannel(),
     getGeminiKeyCountAsync(),
     getAllCloudflareCredentials(),
   ]);
@@ -56,6 +59,12 @@ export async function getSystemStatus(
       : undefined,
     facebookConnected: Boolean(facebookPage),
     facebookPageName: facebookPage?.pageName,
+    telegramConnected: Boolean(telegramChannel),
+    telegramChannelName: telegramChannel
+      ? telegramChannel.channelUsername
+        ? `@${telegramChannel.channelUsername}`
+        : telegramChannel.channelTitle
+      : undefined,
     storageBackend: storage.backend,
     storageWarning: storage.warning,
   };

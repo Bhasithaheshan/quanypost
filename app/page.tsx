@@ -8,12 +8,14 @@ import {
   getBlueskyAccount,
   getFacebookPage,
   getMastodonAccount,
+  getTelegramChannel,
   listArticles,
 } from "@/lib/storage";
 import type {
   BlueskyAccountPublic,
   FacebookPagePublic,
   MastodonAccountPublic,
+  TelegramChannelPublic,
 } from "@/lib/types";
 
 async function DashboardLoader() {
@@ -28,6 +30,7 @@ async function DashboardLoader() {
     storedBluesky,
     storedMastodon,
     storedFacebook,
+    storedTelegram,
     initialApiConfig,
   ] = await Promise.all([
     getSystemStatus(authenticated),
@@ -35,6 +38,7 @@ async function DashboardLoader() {
     getBlueskyAccount(),
     getMastodonAccount(),
     getFacebookPage(),
+    getTelegramChannel(),
     getPublicApiKeysConfig(),
   ]);
 
@@ -70,6 +74,17 @@ async function DashboardLoader() {
       }
     : null;
 
+  const initialTelegramChannel: TelegramChannelPublic | null = storedTelegram
+    ? {
+        chatId: storedTelegram.chatId,
+        channelTitle: storedTelegram.channelTitle,
+        channelUsername: storedTelegram.channelUsername,
+        channelUrl: storedTelegram.channelUrl,
+        botUsername: storedTelegram.botUsername,
+        connectedAt: storedTelegram.connectedAt,
+      }
+    : null;
+
   return (
     <DashboardClient
       initialStatus={initialStatus}
@@ -77,6 +92,7 @@ async function DashboardLoader() {
       initialBlueskyAccount={initialBlueskyAccount}
       initialMastodonAccount={initialMastodonAccount}
       initialFacebookPage={initialFacebookPage}
+      initialTelegramChannel={initialTelegramChannel}
       initialApiConfig={initialApiConfig}
     />
   );

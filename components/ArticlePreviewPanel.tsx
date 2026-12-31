@@ -37,6 +37,8 @@ interface ArticlePreviewPanelProps {
   mastodonHandle?: string;
   facebookConnected: boolean;
   facebookPageName?: string;
+  telegramConnected: boolean;
+  telegramChannelName?: string;
   onOpenAccounts: () => void;
   onUpdateArticle: (
     id: string,
@@ -60,14 +62,15 @@ interface ArticlePreviewPanelProps {
   onPostToBluesky: (id: string, text: string) => Promise<void>;
   onGenerateSocialDraft: (
     id: string,
-    platform: "bluesky" | "mastodon" | "facebook"
+    platform: "bluesky" | "mastodon" | "facebook" | "telegram"
   ) => Promise<string>;
   onPostToMastodon: (id: string, text: string) => Promise<void>;
   onPostToFacebook: (id: string, text: string) => Promise<void>;
+  onPostToTelegram: (id: string, text?: string) => Promise<void>;
 }
 
 type PreviewTab = "preview" | "edit" | "seo";
-type SocialPlatformTab = "bluesky" | "facebook" | "mastodon";
+type SocialPlatformTab = "bluesky" | "facebook" | "mastodon" | "telegram";
 
 export function ArticlePreviewPanel(props: ArticlePreviewPanelProps) {
   if (!props.article) {
@@ -107,6 +110,8 @@ function ArticlePreviewWorkspace({
   mastodonHandle,
   facebookConnected,
   facebookPageName,
+  telegramConnected,
+  telegramChannelName,
   onOpenAccounts,
   onUpdateArticle,
   onRegenerateArticle,
@@ -117,9 +122,13 @@ function ArticlePreviewWorkspace({
   onGenerateSocialDraft,
   onPostToMastodon,
   onPostToFacebook,
+  onPostToTelegram,
 }: Omit<ArticlePreviewPanelProps, "article"> & { article: ArticleRecord }) {
   const [activeTab, setActiveTab] = useState<PreviewTab>("preview");
   const [socialTab, setSocialTab] = useState<SocialPlatformTab>("bluesky");
+  const [alsoPostToTelegram, setAlsoPostToTelegram] = useState(
+    Boolean(telegramConnected && !article.telegramPostUrl)
+  );
   const [busyAction, setBusyAction] = useState<
     | null
     | "regen-article"
@@ -133,6 +142,7 @@ function ArticlePreviewWorkspace({
     | "social-draft"
     | "mastodon-post"
     | "facebook-post"
+    | "telegram-post"
   >(null);
   const [actionError, setActionError] = useState("");
   const [actionSuccess, setActionSuccess] = useState("");
@@ -166,6 +176,18 @@ function ArticlePreviewWorkspace({
     return `${article.seo.seoTitle}\n\n${article.seo.metaDescription}${urlPart}${tagPart}`.slice(
       0,
       495
+    );
+  });
+
+  const [telegramText, setTelegramText] = useState(() => {
+    if (article.telegramPostText) return article.telegramPostText;
+    const urlPart = article.bloggerUrl
+      ? `\n\nRead the full guide & report on Quant Post:\n${article.bloggerUrl}`
+      : "";
+    const tagPart = `\n\n${getBlueskyTagsForArticle(article)}`;
+    return `${article.seo.seoTitle}\n\n${article.seo.metaDescription}${urlPart}${tagPart}`.slice(
+      0,
+      1020
     );
   });
 
@@ -296,6 +318,24 @@ function ArticlePreviewWorkspace({
     setBusyAction(mode === "publish" ? "publish" : "draft");
     try {
       await onPublishToBlogger(article.id, mode);
+
+      if (mode === "publish" && telegramConnected && alsoPostToTelegram) {
+        try {
+          await onPostToTelegram(article.id);
+          setActionSuccess(
+            `Article published live to Quant Post under ${mandatoryLabel} and shared to Telegram (${telegramChannelName || "Channel"})!`
+          );
+        } catch (tgErr) {
+          const tgMsg =
+            tgErr instanceof Error ? tgErr.message : "Telegram broadcast failed.";
+          setActionSuccess(
+            `Article published live to Quant Post under ${mandatoryLabel}!`
+          );
+          setActionError(`Published to Blogger, but Telegram share failed: ${tgMsg}`);
+        }
+        return;
+      }
+
       setActionSuccess(
         mode === "publish"
           ? `Article published live to Quant Post under ${mandatoryLabel}!`
@@ -320,15 +360,19 @@ function ArticlePreviewWorkspace({
         setBlueskyText(draft);
       } else if (platform === "facebook") {
         setFacebookText(draft);
-      } else {
+      } else if (platform === "mastodon") {
         setMastodonText(draft);
+      } else {
+        setTelegramText(draft);
       }
       const label =
         platform === "facebook"
           ? "Facebook Page"
           : platform === "mastodon"
             ? "Mastodon"
-            : "Bluesky";
+            : platform === "telegram"
+              ? "Telegram"
+              : "Bluesky";
       setActionSuccess(`Generated engaging ${label} hook with your blog link.`);
     } catch (err) {
       setActionError(
@@ -387,9 +431,28 @@ function ArticlePreviewWorkspace({
     }
   }
 
+  async function handlePostTelegram() {
+    setActionError("");
+    setActionSuccess("");
+    setBusyAction("telegram-post");
+    try {
+      await onPostToTelegram(article.id, telegramText);
+      setActionSuccess(
+        `Published to Telegram (${telegramChannelName || "Channel"}) with featured image & article link!`
+      );
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : "Failed to publish to Telegram."
+      );
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
   const blueskyCharCount = Array.from(blueskyText.trim()).length;
   const facebookCharCount = Array.from(facebookText.trim()).length;
   const mastodonCharCount = Array.from(mastodonText.trim()).length;
+  const telegramCharCount = Array.from(telegramText.trim()).length;
 
   const isBusy = busyAction !== null;
   const labelReqs = resolveBloggerLabelRequirements({
@@ -883,6 +946,22 @@ function ArticlePreviewWorkspace({
                       <CheckCircle2 className="h-3 w-3 opacity-90" aria-hidden="true" />
                     )}
                   </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setSocialTab("telegram")}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                      socialTab === "telegram"
+                        ? "bg-cyan-600 text-white"
+                        : "text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                    }`}
+                  >
+                    <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Telegram</span>
+                    {article.telegramPostUrl && (
+                      <CheckCircle2 className="h-3 w-3 opacity-90" aria-hidden="true" />
+                    )}
+                  </button>
                 </div>
               </div>
 
@@ -1208,6 +1287,112 @@ function ArticlePreviewWorkspace({
                   </div>
                 </div>
               )}
+
+              {socialTab === "telegram" && (
+                <div className="space-y-3 rounded-xl border border-cyan-200/80 dark:border-cyan-900/60 bg-cyan-50/40 dark:bg-cyan-950/15 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs text-slate-600 dark:text-slate-400">
+                      {telegramConnected
+                        ? `Posting to Telegram Channel: ${telegramChannelName}`
+                        : "Connect your public Telegram Channel in Accounts to publish."}
+                    </p>
+                    {article.telegramPostUrl && (
+                      <a
+                        href={article.telegramPostUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/60 px-2.5 py-1 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100"
+                      >
+                        <span>View on Telegram</span>
+                        <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                      </a>
+                    )}
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <label
+                        htmlFor="telegram-hook-textarea"
+                        className="font-semibold text-slate-800 dark:text-slate-200"
+                      >
+                        Telegram Channel Caption (Hook + Summary + Blog Link)
+                      </label>
+                      <span
+                        className={`font-mono font-semibold ${
+                          telegramCharCount > 1024
+                            ? "text-red-600 dark:text-red-400"
+                            : "text-slate-500 dark:text-slate-400"
+                        }`}
+                      >
+                        {telegramCharCount} / 1024
+                      </span>
+                    </div>
+                    <textarea
+                      id="telegram-hook-textarea"
+                      rows={5}
+                      value={telegramText}
+                      onChange={(e) => setTelegramText(e.target.value)}
+                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-xs text-slate-900 dark:text-slate-100 leading-relaxed focus:border-cyan-600 focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <span className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-400">
+                      <ImageIcon className="h-3.5 w-3.5 text-cyan-600 dark:text-cyan-400" aria-hidden="true" />
+                      <span>
+                        {article.featuredImageUrl
+                          ? "Featured image + Read Full Article button attached"
+                          : "Text post + Read Full Article button"}
+                      </span>
+                    </span>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleGenerateHook("telegram")}
+                        className="inline-flex items-center gap-1.5 min-h-[38px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
+                      >
+                        {busyAction === "social-draft" ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <Sparkles className="h-3.5 w-3.5 text-cyan-600 dark:text-cyan-400" aria-hidden="true" />
+                        )}
+                        <span>Generate AI Hook</span>
+                      </button>
+
+                      {telegramConnected ? (
+                        <button
+                          type="button"
+                          disabled={isBusy || telegramCharCount === 0 || telegramCharCount > 1024}
+                          onClick={handlePostTelegram}
+                          className="inline-flex items-center gap-1.5 min-h-[38px] rounded-xl bg-cyan-600 px-4 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-cyan-700 disabled:opacity-50 cursor-pointer"
+                        >
+                          {busyAction === "telegram-post" ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                          ) : (
+                            <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                          )}
+                          <span>
+                            {article.telegramPostUrl
+                              ? "Post Again to Telegram"
+                              : "Publish to Telegram"}
+                          </span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={onOpenAccounts}
+                          className="inline-flex items-center gap-1.5 min-h-[38px] rounded-xl bg-cyan-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-cyan-700 cursor-pointer"
+                        >
+                          <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Connect Telegram in Accounts</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -1484,6 +1669,23 @@ function ArticlePreviewWorkspace({
             modified or interrupted.
           </p>
         </div>
+
+        {telegramConnected && (
+          <label className="mt-4 flex items-start gap-2.5 rounded-xl border border-cyan-200 dark:border-cyan-800/80 bg-cyan-50/70 dark:bg-cyan-950/30 p-3 text-xs text-slate-800 dark:text-slate-200 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={alsoPostToTelegram}
+              onChange={(e) => setAlsoPostToTelegram(e.target.checked)}
+              className="mt-0.5 h-4 w-4 rounded border-slate-300 text-cyan-600 focus:ring-cyan-500"
+            />
+            <span>
+              <strong>Also share to Telegram ({telegramChannelName || "Channel"})</strong>
+              <span className="block text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
+                Automatically sends cover image, summary, and live Blogger link to your Telegram channel right after publishing.
+              </span>
+            </span>
+          </label>
+        )}
 
         <div className="mt-6 flex flex-wrap justify-end gap-2">
           <button

@@ -279,6 +279,17 @@ export function ArticleHistory({
                             <ExternalLink className="h-2.5 w-2.5" aria-hidden="true" />
                           </a>
                         )}
+                        {item.telegramPostUrl && (
+                          <a
+                            href={item.telegramPostUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 rounded-full bg-cyan-50 dark:bg-cyan-950/60 border border-cyan-200 dark:border-cyan-800 px-2 py-0.5 text-[10px] font-semibold text-cyan-700 dark:text-cyan-300 hover:bg-cyan-100"
+                          >
+                            <span>Telegram</span>
+                            <ExternalLink className="h-2.5 w-2.5" aria-hidden="true" />
+                          </a>
+                        )}
                       </div>
                     </td>
                     <td

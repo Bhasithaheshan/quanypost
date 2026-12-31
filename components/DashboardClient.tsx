@@ -15,6 +15,7 @@ import {
   type StreamProgressEvent,
   type StudioView,
   type SystemStatus,
+  type TelegramChannelPublic,
 } from "@/lib/types";
 import { AccountsPanel } from "./AccountsPanel";
 import { ApiKeysPanel } from "./ApiKeysPanel";
@@ -33,6 +34,7 @@ interface DashboardClientProps {
   initialBlueskyAccount: BlueskyAccountPublic | null;
   initialMastodonAccount: MastodonAccountPublic | null;
   initialFacebookPage: FacebookPagePublic | null;
+  initialTelegramChannel: TelegramChannelPublic | null;
   initialApiConfig: ApiKeysConfigPublic;
 }
 
@@ -58,6 +60,7 @@ export function DashboardClient({
   initialBlueskyAccount,
   initialMastodonAccount,
   initialFacebookPage,
+  initialTelegramChannel,
   initialApiConfig,
 }: DashboardClientProps) {
   const router = useRouter();
@@ -69,6 +72,8 @@ export function DashboardClient({
     useState<MastodonAccountPublic | null>(initialMastodonAccount);
   const [facebookPage, setFacebookPage] =
     useState<FacebookPagePublic | null>(initialFacebookPage);
+  const [telegramChannel, setTelegramChannel] =
+    useState<TelegramChannelPublic | null>(initialTelegramChannel);
   const [apiConfig, setApiConfig] =
     useState<ApiKeysConfigPublic>(initialApiConfig);
   const [articles, setArticles] = useState<ArticleRecord[]>(initialArticles);
@@ -385,7 +390,7 @@ export function DashboardClient({
 
   async function handleGenerateSocialDraft(
     id: string,
-    platform: "bluesky" | "mastodon" | "facebook"
+    platform: "bluesky" | "mastodon" | "facebook" | "telegram"
   ): Promise<string> {
     const res = await fetch(`/api/articles/${id}/social-draft`, {
       method: "POST",
@@ -421,6 +426,19 @@ export function DashboardClient({
     const data = (await res.json()) as { article?: ArticleRecord; error?: string };
     if (!res.ok || !data.article) {
       throw new Error(data.error ?? "Failed to publish to Facebook Page.");
+    }
+    upsertArticle(data.article);
+  }
+
+  async function handlePostToTelegram(id: string, text?: string) {
+    const res = await fetch(`/api/articles/${id}/post-telegram`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(text ? { text } : {}),
+    });
+    const data = (await res.json()) as { article?: ArticleRecord; error?: string };
+    if (!res.ok || !data.article) {
+      throw new Error(data.error ?? "Failed to publish to Telegram channel.");
     }
     upsertArticle(data.article);
   }
@@ -467,6 +485,19 @@ export function DashboardClient({
       ...prev,
       facebookConnected: Boolean(page),
       facebookPageName: page?.pageName,
+    }));
+  }
+
+  function handleTelegramChannelChanged(channel: TelegramChannelPublic | null) {
+    setTelegramChannel(channel);
+    setStatus((prev) => ({
+      ...prev,
+      telegramConnected: Boolean(channel),
+      telegramChannelName: channel
+        ? channel.channelUsername
+          ? `@${channel.channelUsername}`
+          : channel.channelTitle
+        : undefined,
     }));
   }
 
@@ -547,6 +578,9 @@ export function DashboardClient({
                 facebookPage={facebookPage}
                 onFacebookConnected={handleFacebookPageChanged}
                 onFacebookDisconnected={() => handleFacebookPageChanged(null)}
+                telegramChannel={telegramChannel}
+                onTelegramConnected={handleTelegramChannelChanged}
+                onTelegramDisconnected={() => handleTelegramChannelChanged(null)}
               />
             </div>
           ) : studioMode === "apis" ? (
@@ -609,6 +643,14 @@ export function DashboardClient({
                     }
                     facebookConnected={Boolean(facebookPage)}
                     facebookPageName={facebookPage?.pageName}
+                    telegramConnected={Boolean(telegramChannel)}
+                    telegramChannelName={
+                      telegramChannel
+                        ? telegramChannel.channelUsername
+                          ? `@${telegramChannel.channelUsername}`
+                          : telegramChannel.channelTitle
+                        : undefined
+                    }
                     onOpenAccounts={() => {
                       setStudioMode("accounts");
                       scrollToWorkspaceTop();
@@ -623,6 +665,7 @@ export function DashboardClient({
                     onGenerateSocialDraft={handleGenerateSocialDraft}
                     onPostToMastodon={handlePostToMastodon}
                     onPostToFacebook={handlePostToFacebook}
+                    onPostToTelegram={handlePostToTelegram}
                   />
 
                   {/* Article History */}

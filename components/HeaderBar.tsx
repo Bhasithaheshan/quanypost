@@ -82,6 +82,14 @@ export function HeaderBar({
                       : "Facebook Page"
                   }
                 />
+                <StatusPill
+                  ok={status.telegramConnected}
+                  label={
+                    status.telegramConnected && status.telegramChannelName
+                      ? `Telegram: ${status.telegramChannelName}`
+                      : "Telegram"
+                  }
+                />
               </div>
             )}
 
