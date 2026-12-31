@@ -209,12 +209,14 @@ export function AINewsGeneratorPanel({
     });
   }
 
-  const visibleNewsItems = currentBucket.items.filter(
-    (item) =>
-      !coveredHeadlines.some(
-        (h) => h.toLowerCase() === item.headline.toLowerCase()
-      )
-  );
+  const visibleNewsItems = currentBucket.items
+    .filter(
+      (item) =>
+        !coveredHeadlines.some(
+          (h) => h.toLowerCase() === item.headline.toLowerCase()
+        )
+    )
+    .slice(0, 3);
 
   return (
     <div className="space-y-6">
@@ -502,15 +504,15 @@ export function AINewsGeneratorPanel({
           <div className="space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
               <span>
-                Showing{" "}
+                Top{" "}
                 <strong className="text-slate-800 dark:text-slate-200">
                   {visibleNewsItems.length}
                 </strong>{" "}
-                fresh {activeMeta.title} stories
+                priority {activeMeta.title} stories
               </span>
               {currentBucket.excludedCount > 0 && (
                 <span className="rounded-full bg-slate-100 dark:bg-slate-800 px-2.5 py-0.5 text-[11px] font-medium">
-                  {currentBucket.excludedCount} already-covered stories hidden
+                  {currentBucket.excludedCount} already-covered hidden
                 </span>
               )}
             </div>
@@ -521,15 +523,28 @@ export function AINewsGeneratorPanel({
                 or clicking Find Today&apos;s {activeMeta.title} again.
               </p>
             ) : (
-              <ul className="space-y-2.5 max-h-[540px] overflow-y-auto pr-1 panel-scroll">
+              <ul className="space-y-2.5">
                 {visibleNewsItems.map((item, idx) => (
                   <li
                     key={`${item.id}-${idx}`}
-                    className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3.5 space-y-2"
+                    className={`rounded-xl border p-3.5 space-y-2 transition-colors ${
+                      idx === 0
+                        ? "border-blue-300 dark:border-blue-700 bg-blue-50/40 dark:bg-blue-950/20"
+                        : "border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60"
+                    }`}
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 mb-1">
+                          <span
+                            className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                              idx === 0
+                                ? "bg-blue-600 text-white"
+                                : "bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300"
+                            }`}
+                          >
+                            {idx === 0 ? "#1 Top Priority" : `#${idx + 1}`}
+                          </span>
                           <span className="font-semibold text-blue-600 dark:text-blue-400">
                             {item.sourceName}
                           </span>

@@ -497,10 +497,141 @@ async function fetchSingleFeed(source: FeedSource): Promise<NewsDiscoveryItem[]>
   }
 }
 
+const MAX_DISCOVERY_ITEMS = 3;
+
+function scoreFreshness(publishedAt: string): number {
+  const ts = new Date(publishedAt).getTime();
+  if (Number.isNaN(ts)) return 0;
+  const ageHours = Math.max(0, (Date.now() - ts) / 3_600_000);
+  if (ageHours <= 3) return 44;
+  if (ageHours <= 6) return 38;
+  if (ageHours <= 12) return 30;
+  if (ageHours <= 24) return 22;
+  if (ageHours <= 36) return 14;
+  if (ageHours <= 48) return 6;
+  return -10;
+}
+
+function scoreSourceAuthority(item: NewsDiscoveryItem): number {
+  if (item.id.startsWith("hn-")) return 2;
+  const src = item.sourceName.toLowerCase();
+  const tierOne = [
+    "reuters",
+    "bloomberg",
+    "associated press",
+    "ap news",
+    "financial times",
+    "wall street journal",
+    "cnbc",
+    "bbc",
+    "npr",
+    "new york times",
+    "nytimes",
+    "the guardian",
+    "sky news",
+    "cbs news",
+    "techcrunch",
+    "the verge",
+    "wired",
+    "mit tech",
+    "technology review",
+    "coindesk",
+    "marketwatch",
+    "yahoo finance",
+    "fxstreet",
+    "cointelegraph",
+    "decrypt",
+  ];
+  if (tierOne.some((name) => src.includes(name))) return 24;
+  if (src.includes("google news") || src.includes("bing")) return 4;
+  return 12;
+}
+
+function scoreCategoryRelevance(
+  item: NewsDiscoveryItem,
+  newsCategory: NewsCategory,
+  focusQuery: string
+): number {
+  const text = `${item.headline} ${item.summary}`.toLowerCase();
+  let score = 0;
+
+  if (focusQuery.trim()) {
+    const q = focusQuery.trim().toLowerCase();
+    if (item.headline.toLowerCase().includes(q)) score += 26;
+    else if (text.includes(q)) score += 14;
+  }
+
+  // Filter promotional / low-value noise across all categories
+  if (
+    /\b(promo code|coupon|gift guide|horoscope|wordle|crossword|sponsored|black friday|best deals)\b/i.test(
+      text
+    )
+  ) {
+    score -= 45;
+  }
+
+  if (newsCategory === "ai-news") {
+    if (
+      /\b(openai|chatgpt|gpt-?\d|anthropic|claude|gemini|google ai|deepmind|nvidia|meta ai|llama|mistral|xai|grok|copilot|ai agent|agents|reasoning model|robotics|artificial intelligence|llm|ai regulation|ai act|supercomputer|ai chip)\b/i.test(
+        item.headline
+      )
+    ) {
+      score += 22;
+    } else if (
+      /\b(ai|artificial intelligence|machine learning|model|automation)\b/i.test(text)
+    ) {
+      score += 10;
+    } else {
+      score -= 15;
+    }
+    return score;
+  }
+
+  if (newsCategory === "financial-news") {
+    if (
+      /\b(fed|federal reserve|ecb|bank of england|interest rate|inflation|cpi|gdp|jobs report|s&p 500|nasdaq|dow jones|wall street|earnings|bitcoin|btc|ethereum|eth|crypto|sec|etf|forex|usd|eur|gbp|yen|treasury|yield|tariff|ipo)\b/i.test(
+        item.headline
+      )
+    ) {
+      score += 22;
+    } else if (
+      /\b(market|stock|shares|currency|blockchain|economy|investor|central bank)\b/i.test(
+        text
+      )
+    ) {
+      score += 10;
+    } else {
+      score -= 12;
+    }
+    if (/\b(best credit card|mortgage calculator|personal loan review)\b/i.test(text)) {
+      score -= 35;
+    }
+    return score;
+  }
+
+  // usa-uk-news: prioritize major national, policy, economic, legal & breaking affairs over minor local incidents
+  if (
+    /\b(white house|congress|senate|house|supreme court|president|trump|starmer|downing street|westminster|parliament|uk government|treasury|chancellor|bank of england|federal reserve|economy|tariff|sanctions|election|legislation|court ruling|national security|nhs|defense|trade deal|uk inflation|us inflation|executive order)\b/i.test(
+      text
+    )
+  ) {
+    score += 24;
+  }
+  if (
+    /\b(car crash|bus collision|car and bus|road closure|motorway|local council|missing dog|lottery|soap opera|celebrity|strictly come dancing|reality tv|eastenders)\b/i.test(
+      text
+    )
+  ) {
+    score -= 32;
+  }
+  return score;
+}
+
 /**
  * Fetches live breaking news from the last 72 hours across the selected News Hub
- * category (AI News, Financial News, or USA / UK News) and removes stories already
- * drafted locally or published on Blogger.
+ * category (AI News, Financial News, or USA / UK News), ranks stories by
+ * category priority + breaking consensus + freshness + publisher authority,
+ * excludes already-covered stories, and returns the top 3 priority stories.
  */
 export async function discoverLatestNews(params?: {
   focusQuery?: string;
@@ -537,13 +668,7 @@ export async function discoverLatestNews(params?: {
       })
     : allRaw;
 
-  const candidatePool = focusFiltered.length >= 4 ? focusFiltered : allRaw;
-
-  // Sort newest first
-  candidatePool.sort(
-    (a, b) =>
-      new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime()
-  );
+  const candidatePool = focusFiltered.length >= 3 ? focusFiltered : allRaw;
 
   // Build list of already-covered titles & URLs (local history + live Blogger posts)
   const coveredUrls = new Set<string>();
@@ -563,13 +688,17 @@ export async function discoverLatestNews(params?: {
     }
   }
 
-  const deduped: NewsDiscoveryItem[] = [];
+  // Filter out covered stories and deduplicate across feeds while tracking multi-outlet consensus
+  const clustered: Array<{
+    item: NewsDiscoveryItem;
+    clusterSources: Set<string>;
+    score: number;
+  }> = [];
   let excludedCount = 0;
 
   for (const item of candidatePool) {
     const normUrl = item.url.trim().replace(/\/+$/, "").toLowerCase();
 
-    // Skip if already published/drafted locally or on Blogger
     const alreadyCovered =
       coveredUrls.has(normUrl) ||
       coveredTitles.some((t) => isSimilarHeadline(t, item.headline));
@@ -578,19 +707,75 @@ export async function discoverLatestNews(params?: {
       continue;
     }
 
-    // Skip duplicates across different RSS feeds for the same story
-    const duplicateInFeed = deduped.some(
-      (existing) =>
-        existing.url.trim().replace(/\/+$/, "").toLowerCase() === normUrl ||
-        isSimilarHeadline(existing.headline, item.headline)
+    const existingCluster = clustered.find(
+      (entry) =>
+        entry.item.url.trim().replace(/\/+$/, "").toLowerCase() === normUrl ||
+        isSimilarHeadline(entry.item.headline, item.headline)
     );
-    if (duplicateInFeed) continue;
 
-    deduped.push(item);
-    if (deduped.length >= 18) break;
+    if (existingCluster) {
+      existingCluster.clusterSources.add(item.sourceName.toLowerCase());
+      // Keep whichever version has a stronger primary source or newer timestamp
+      if (
+        scoreSourceAuthority(item) > scoreSourceAuthority(existingCluster.item) ||
+        (scoreSourceAuthority(item) === scoreSourceAuthority(existingCluster.item) &&
+          new Date(item.publishedAt).getTime() >
+            new Date(existingCluster.item.publishedAt).getTime())
+      ) {
+        existingCluster.item = item;
+      }
+      continue;
+    }
+
+    clustered.push({
+      item,
+      clusterSources: new Set([item.sourceName.toLowerCase()]),
+      score: 0,
+    });
   }
 
-  return { items: deduped, excludedCount };
+  for (const entry of clustered) {
+    const consensusBoost = Math.min(28, Math.max(0, entry.clusterSources.size - 1) * 14);
+    entry.score =
+      scoreFreshness(entry.item.publishedAt) +
+      scoreSourceAuthority(entry.item) +
+      scoreCategoryRelevance(entry.item, newsCategory, focusQuery) +
+      consensusBoost;
+  }
+
+  clustered.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
+    return (
+      new Date(b.item.publishedAt).getTime() -
+      new Date(a.item.publishedAt).getTime()
+    );
+  });
+
+  // For "All Financial News", prefer variety across sub-markets if available in top candidates
+  let selected: NewsDiscoveryItem[] = [];
+  if (newsCategory === "financial-news" && (newsSubcategory === "all" || !newsSubcategory)) {
+    const seenSubs = new Set<string>();
+    for (const entry of clustered) {
+      const sub = entry.item.newsSubcategory || "general";
+      if (!seenSubs.has(sub)) {
+        seenSubs.add(sub);
+        selected.push(entry.item);
+        if (selected.length >= MAX_DISCOVERY_ITEMS) break;
+      }
+    }
+    if (selected.length < MAX_DISCOVERY_ITEMS) {
+      for (const entry of clustered) {
+        if (!selected.some((s) => s.id === entry.item.id)) {
+          selected.push(entry.item);
+          if (selected.length >= MAX_DISCOVERY_ITEMS) break;
+        }
+      }
+    }
+  } else {
+    selected = clustered.slice(0, MAX_DISCOVERY_ITEMS).map((c) => c.item);
+  }
+
+  return { items: selected, excludedCount };
 }
 
 export async function discoverLatestAINews(
