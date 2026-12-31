@@ -161,17 +161,25 @@ async function uploadMediaToMastodon(params: {
   return String(data.id);
 }
 
-export function buildFallbackMastodonText(article: ArticleRecord): string {
+export function buildFallbackMastodonText(
+  article: ArticleRecord,
+  telegramUrl?: string
+): string {
   const url = article.bloggerUrl?.trim() || "";
+  const tg = telegramUrl?.trim() || "";
   const category = article.newsCategory ?? article.contentType;
   const isTool = !category || category === "ai-tools";
   const tags = getBlueskyTagsForArticle(article);
-  const suffix = url
-    ? `\n\n${isTool ? "Read the full guide" : "Read the full story"}:\n${url}\n\n${tags}`
-    : `\n\n${tags}`;
+  const urlPart = url
+    ? `\n\n${isTool ? "Read the full guide" : "Read the full story"}:\n${url}`
+    : "";
+  const tgPart = tg
+    ? `\n\n⚡ Want breaking updates faster? Join our Telegram channel: ${tg}`
+    : "";
+  const suffix = `${urlPart}${tgPart}\n\n${tags}`;
 
   const suffixLen = countGraphemes(suffix);
-  const maxHookLen = Math.max(80, MASTODON_MAX_CHARS - suffixLen - 4);
+  const maxHookLen = Math.max(60, MASTODON_MAX_CHARS - suffixLen - 4);
   const rawTitle = article.seo.seoTitle.trim();
   const rawMeta = article.seo.metaDescription.trim();
 

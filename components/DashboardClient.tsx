@@ -651,6 +651,7 @@ export function DashboardClient({
                           : telegramChannel.channelTitle
                         : undefined
                     }
+                    telegramChannelUrl={telegramChannel?.channelUrl}
                     onOpenAccounts={() => {
                       setStudioMode("accounts");
                       scrollToWorkspaceTop();

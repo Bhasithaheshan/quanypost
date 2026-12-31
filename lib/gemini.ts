@@ -17,7 +17,7 @@ import { buildFallbackMastodonText } from "./mastodon";
 import { buildFallbackTelegramText } from "./telegram";
 import type { ArticleRecord } from "./types";
 import { decryptSecret } from "./crypto";
-import { listStoredGeminiKeys } from "./storage";
+import { getTelegramChannel, listStoredGeminiKeys } from "./storage";
 
 type GeminiCapability = "search" | "text" | "image";
 
@@ -1520,6 +1520,9 @@ export async function generateSocialPostText(
     .slice(0, 1100);
 
   const tags = getBlueskyTagsForArticle(article);
+  const telegramChannel =
+    platform !== "telegram" ? await getTelegramChannel() : null;
+  const telegramUrl = telegramChannel?.channelUrl?.trim() || "";
 
   const platformConfig: Record<
     SocialPlatform,
@@ -1534,26 +1537,41 @@ export async function generateSocialPostText(
     bluesky: {
       label: "Bluesky",
       maxTotal: 292,
-      urlBlock: blogUrl ? `\n\nRead more: ${blogUrl}` : "",
+      urlBlock: [
+        blogUrl ? `\n\nRead more: ${blogUrl}` : "",
+        telegramUrl
+          ? `${blogUrl ? "\n" : "\n\n"}📲 Instant updates: ${telegramUrl}`
+          : "",
+      ].join(""),
       styleRule: "Output ONLY the hook + 1-2 short teaser sentences",
-      fallback: () => buildFallbackBlueskyText(article),
+      fallback: () => buildFallbackBlueskyText(article, telegramUrl),
     },
     mastodon: {
       label: "Mastodon",
       maxTotal: 485,
-      urlBlock: blogUrl ? `\n\nRead the full breakdown: ${blogUrl}` : "",
+      urlBlock: [
+        blogUrl ? `\n\nRead the full breakdown: ${blogUrl}` : "",
+        telegramUrl
+          ? `\n\n⚡ Want breaking updates faster? Join our Telegram channel: ${telegramUrl}`
+          : "",
+      ].join(""),
       styleRule: "Output ONLY the hook + 2 punchy, informative sentences with concrete insight",
-      fallback: () => buildFallbackMastodonText(article),
+      fallback: () => buildFallbackMastodonText(article, telegramUrl),
     },
     facebook: {
       label: "Facebook Page",
       maxTotal: 900,
-      urlBlock: blogUrl
-        ? `\n\n${isTool ? "Read the full guide & video walkthrough" : "Read the full report on Quant Post"}:\n${blogUrl}`
-        : "",
+      urlBlock: [
+        blogUrl
+          ? `\n\n${isTool ? "Read the full guide & video walkthrough" : "Read the full report on Quant Post"}:\n${blogUrl}`
+          : "",
+        telegramUrl
+          ? `\n\n📲 Want breaking updates the moment they drop? Join our Telegram channel:\n${telegramUrl}`
+          : "",
+      ].join(""),
       styleRule:
         "Output ONLY a crisp 1-line hook followed by a short 2-3 sentence editorial summary designed to spark conversation and clicks",
-      fallback: () => buildFallbackFacebookText(article),
+      fallback: () => buildFallbackFacebookText(article, telegramUrl),
     },
     telegram: {
       label: "Telegram Channel",

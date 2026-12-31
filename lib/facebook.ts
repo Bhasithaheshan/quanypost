@@ -92,8 +92,12 @@ function getCloudinaryOptimizedImageUrl(rawUrl: string): string {
   return rawUrl;
 }
 
-export function buildFallbackFacebookText(article: ArticleRecord): string {
+export function buildFallbackFacebookText(
+  article: ArticleRecord,
+  telegramUrl?: string
+): string {
   const url = article.bloggerUrl?.trim() || "";
+  const tg = telegramUrl?.trim() || "";
   const category = article.newsCategory ?? article.contentType;
   const isTool = !category || category === "ai-tools";
   const tags = getBlueskyTagsForArticle(article);
@@ -105,6 +109,9 @@ export function buildFallbackFacebookText(article: ArticleRecord): string {
     rawMeta,
     url
       ? `${isTool ? "Read the full breakdown & video guide here" : "Read the full report on Quant Post"}:\n${url}`
+      : "",
+    tg
+      ? `📲 Want breaking updates the moment they drop? Join our Telegram channel:\n${tg}`
       : "",
     tags,
   ].filter(Boolean);

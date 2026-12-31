@@ -255,14 +255,18 @@ export function getBlueskyTagsForArticle(article: ArticleRecord): string {
   return "#AITools #AI";
 }
 
-export function buildFallbackBlueskyText(article: ArticleRecord): string {
+export function buildFallbackBlueskyText(
+  article: ArticleRecord,
+  telegramUrl?: string
+): string {
   const url = article.bloggerUrl?.trim() || "";
+  const tg = telegramUrl?.trim() || "";
   const category = article.newsCategory ?? article.contentType;
   const isTool = !category || category === "ai-tools";
   const tags = getBlueskyTagsForArticle(article);
-  const suffix = url
-    ? `\n\n${isTool ? "Read full guide" : "Read full story"} 👇\n${url}\n\n${tags}`
-    : `\n\n${tags}`;
+  const urlLine = url ? `\n\n${isTool ? "Read more" : "Read story"}: ${url}` : "";
+  const tgLine = tg ? `${url ? "\n" : "\n\n"}📲 Instant updates: ${tg}` : "";
+  const suffix = `${urlLine}${tgLine}\n\n${tags}`;
   const suffixLen = countGraphemes(suffix);
 
   const maxHookLen = Math.max(40, BLUESKY_MAX_GRAPHEMES - suffixLen - 4);

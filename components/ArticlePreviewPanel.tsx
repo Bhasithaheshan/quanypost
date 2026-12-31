@@ -39,6 +39,7 @@ interface ArticlePreviewPanelProps {
   facebookPageName?: string;
   telegramConnected: boolean;
   telegramChannelName?: string;
+  telegramChannelUrl?: string;
   onOpenAccounts: () => void;
   onUpdateArticle: (
     id: string,
@@ -93,7 +94,7 @@ export function ArticlePreviewPanel(props: ArticlePreviewPanelProps) {
 
   return (
     <ArticlePreviewWorkspace
-      key={`${props.article.id}-${props.article.updatedAt}`}
+      key={`${props.article.id}-${props.article.updatedAt}-${props.telegramChannelUrl ?? ""}`}
       {...props}
       article={props.article}
     />
@@ -112,6 +113,7 @@ function ArticlePreviewWorkspace({
   facebookPageName,
   telegramConnected,
   telegramChannelName,
+  telegramChannelUrl,
   onOpenAccounts,
   onUpdateArticle,
   onRegenerateArticle,
@@ -155,9 +157,18 @@ function ArticlePreviewWorkspace({
   // Social promotion text initialized from saved drafts or sensible fallbacks
   const [blueskyText, setBlueskyText] = useState(() => {
     if (article.blueskyPostText) return article.blueskyPostText;
-    const urlPart = article.bloggerUrl ? `\n\nRead full article 👇\n${article.bloggerUrl}` : "";
+    const urlPart = article.bloggerUrl ? `\n\nRead more: ${article.bloggerUrl}` : "";
+    const tgPart = telegramChannelUrl
+      ? `${article.bloggerUrl ? "\n" : "\n\n"}📲 Instant updates: ${telegramChannelUrl}`
+      : "";
     const tagPart = `\n\n${getBlueskyTagsForArticle(article)}`;
-    return `${article.seo.seoTitle}${urlPart}${tagPart}`;
+    const suffix = `${urlPart}${tgPart}${tagPart}`;
+    const maxTitleLen = Math.max(40, 296 - Array.from(suffix).length);
+    const titlePart =
+      Array.from(article.seo.seoTitle).length > maxTitleLen
+        ? Array.from(article.seo.seoTitle).slice(0, maxTitleLen - 1).join("") + "…"
+        : article.seo.seoTitle;
+    return `${titlePart}${suffix}`.trim();
   });
 
   const [facebookText, setFacebookText] = useState(() => {
@@ -165,18 +176,30 @@ function ArticlePreviewWorkspace({
     const urlPart = article.bloggerUrl
       ? `\n\nRead the full story on Quant Post:\n${article.bloggerUrl}`
       : "";
+    const tgPart = telegramChannelUrl
+      ? `\n\n📲 Want breaking updates the moment they drop? Join our Telegram channel:\n${telegramChannelUrl}`
+      : "";
     const tagPart = `\n\n${getBlueskyTagsForArticle(article)}`;
-    return `${article.seo.seoTitle}\n\n${article.seo.metaDescription}${urlPart}${tagPart}`;
+    return `${article.seo.seoTitle}\n\n${article.seo.metaDescription}${urlPart}${tgPart}${tagPart}`;
   });
 
   const [mastodonText, setMastodonText] = useState(() => {
     if (article.mastodonPostText) return article.mastodonPostText;
     const urlPart = article.bloggerUrl ? `\n\nRead more:\n${article.bloggerUrl}` : "";
+    const tgPart = telegramChannelUrl
+      ? `\n\n⚡ Want breaking updates faster? Join our Telegram channel: ${telegramChannelUrl}`
+      : "";
     const tagPart = `\n\n${getBlueskyTagsForArticle(article)}`;
-    return `${article.seo.seoTitle}\n\n${article.seo.metaDescription}${urlPart}${tagPart}`.slice(
-      0,
-      495
-    );
+    const suffix = `${urlPart}${tgPart}${tagPart}`;
+    const maxBodyLen = Math.max(60, 495 - Array.from(suffix).length);
+    const fullBody = `${article.seo.seoTitle}\n\n${article.seo.metaDescription}`;
+    const trimmedBody =
+      Array.from(fullBody).length > maxBodyLen
+        ? Array.from(article.seo.seoTitle).length <= maxBodyLen
+          ? article.seo.seoTitle
+          : Array.from(article.seo.seoTitle).slice(0, maxBodyLen - 1).join("") + "…"
+        : fullBody;
+    return `${trimmedBody}${suffix}`.trim();
   });
 
   const [telegramText, setTelegramText] = useState(() => {
