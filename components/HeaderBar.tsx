@@ -2,11 +2,8 @@
 
 import {
   AlertTriangle,
-  BookOpen,
   CheckCircle2,
-  ExternalLink,
   Link2,
-  LogOut,
 } from "lucide-react";
 import type { SystemStatus } from "@/lib/types";
 import { ThemeToggle } from "./ThemeToggle";
@@ -14,13 +11,11 @@ import { ThemeToggle } from "./ThemeToggle";
 interface HeaderBarProps {
   status: SystemStatus | null;
   onOpenSetupGuide: () => void;
-  onLogout: () => void;
 }
 
 export function HeaderBar({
   status,
   onOpenSetupGuide,
-  onLogout,
 }: HeaderBarProps) {
   return (
     <header className="sticky top-0 z-30 lg:static shrink-0 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-950/95 backdrop-blur-sm transition-colors">
@@ -104,41 +99,9 @@ export function HeaderBar({
             )}
           </div>
 
-          {/* Right: Action Controls */}
-          <div className="flex flex-wrap items-center gap-2 ml-auto">
-            {status?.bloggerBlogUrl && (
-              <a
-                href={status.bloggerBlogUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 min-h-[40px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
-              >
-                <span>View Blog</span>
-                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-              </a>
-            )}
-
-            <button
-              type="button"
-              onClick={onOpenSetupGuide}
-              className="inline-flex items-center gap-1.5 min-h-[40px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-            >
-              <BookOpen className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" aria-hidden="true" />
-              <span>Setup Guide</span>
-            </button>
-
+          {/* Right: Theme Toggle (View Blog, Setup Guide & Sign Out live in Sidebar) */}
+          <div className="flex items-center gap-2 ml-auto shrink-0">
             <ThemeToggle />
-
-            {status?.authConfigured && (
-              <button
-                type="button"
-                onClick={onLogout}
-                className="inline-flex items-center gap-1.5 min-h-[40px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-              >
-                <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Sign Out</span>
-              </button>
-            )}
           </div>
         </div>
 

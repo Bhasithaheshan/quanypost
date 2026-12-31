@@ -590,7 +590,6 @@ export function DashboardClient({
         <HeaderBar
           status={status}
           onOpenSetupGuide={() => setSetupOpen(true)}
-          onLogout={handleLogout}
         />
 
         <main
