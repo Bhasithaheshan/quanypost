@@ -319,6 +319,16 @@ export function evaluateArticleQuality(params: {
     }
   }
 
+  const topicKeywords = topicOrHeadline
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .split(/\s+/)
+    .filter((w) => w.length >= 4);
+  if (topicKeywords.length > 0 && !topicKeywords.some((kw) => combinedText.includes(kw))) {
+    categoryRelevance = "fail";
+    flags.push("Generated article does not appear to match the target headline or topic.");
+  }
+
   // 5. SEO & Readability
   let seoQuality: QualityCheckStatus = "pass";
   const h2Count = (bodyHtml.match(/<h2\b/gi) ?? []).length;
