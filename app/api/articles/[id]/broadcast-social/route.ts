@@ -73,18 +73,25 @@ export async function POST(
     platform: PlatformKey,
     savedText?: string
   ): Promise<string> {
+    const fitsPlatformLimit = (candidate: string) => {
+      if (platform === "bluesky") return countGraphemes(candidate) <= 300;
+      if (platform === "mastodon") return Array.from(candidate).length <= 500;
+      return true;
+    };
+
     const custom = customTexts?.[platform]?.trim();
-    if (custom && (!blogUrl || custom.includes(blogUrl))) {
-      if (platform !== "bluesky" || countGraphemes(custom) <= 300) {
-        return custom;
-      }
+    if (custom && (!blogUrl || custom.includes(blogUrl)) && fitsPlatformLimit(custom)) {
+      return custom;
     }
-    if (savedText && (!blogUrl || savedText.includes(blogUrl))) {
-      if (platform !== "bluesky" || countGraphemes(savedText) <= 300) {
-        return savedText;
-      }
+    if (savedText && (!blogUrl || savedText.includes(blogUrl)) && fitsPlatformLimit(savedText)) {
+      return savedText;
     }
-    return generateSocialPostText(article as ArticleRecord, platform);
+
+    const generated = await generateSocialPostText(article as ArticleRecord, platform);
+    if (platform === "mastodon" && Array.from(generated).length > 500) {
+      return Array.from(generated).slice(0, 499).join("").trimEnd() + "…";
+    }
+    return generated;
   }
 
   const tasks = uniquePlatforms.map(async (platform): Promise<{

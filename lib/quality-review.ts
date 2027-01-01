@@ -197,14 +197,16 @@ export function evaluateArticleQuality(params: {
     .filter((f) => f.length > 0 && !/^none$/i.test(f));
   if (cleanedUncertainty.length > 0) {
     for (const item of cleanedUncertainty.slice(0, 3)) {
-      const isBenignFutureNote =
-        /\b(not yet (?:been )?(?:publicly )?(?:detailed|released|announced|disclosed)|remains (?:speculative|undisclosed|unclear)|unreleased|pending official implementation|future outlook)\b/i.test(
+      const isBenignEditorialNote =
+        /\b(not yet (?:been )?(?:publicly )?(?:detailed|released|announced|disclosed)|remains (?:speculative|undisclosed|unclear)|unreleased|pending official implementation|future outlook|variance in (?:secondary|analyst|market)|some sources emphasize|while others focus|differing (?:analyst|source|market) (?:views|emphasis|interpretations|attribution)|mixed attribution)\b/i.test(
           item
         ) &&
-        !/\b(false|fabricated|hoax|contradict|unconfirmed rumor)\b/i.test(item);
-      if (isBenignFutureNote) {
+        !/\b(false|fabricated|hoax|contradict(?:ory|ing)? (?:primary )?(?:figure|number|date|statistic)|unconfirmed rumor)\b/i.test(
+          item
+        );
+      if (isBenignEditorialNote) {
         if (factualAccuracy === "pass") factualAccuracy = "warning";
-        flags.push(`Editorial note (undisclosed/future detail): ${item}`);
+        flags.push(`Editorial note (nuance/undisclosed detail): ${item}`);
       } else {
         factualAccuracy = "fail";
         flags.push(`Unverified/developing claim flagged by researcher: ${item}`);

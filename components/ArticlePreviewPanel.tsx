@@ -89,8 +89,32 @@ interface ArticlePreviewPanelProps {
 
 type PreviewTab = "preview" | "edit" | "seo";
 type SocialPlatformTab = "bluesky" | "facebook" | "mastodon" | "telegram";
+type BusyAction =
+  | null
+  | "regen-article"
+  | "regen-image"
+  | "upload-image"
+  | "save-edit"
+  | "publish"
+  | "draft"
+  | "bsky-draft"
+  | "bsky-post"
+  | "social-draft"
+  | "mastodon-post"
+  | "facebook-post"
+  | "telegram-post";
 
 export function ArticlePreviewPanel(props: ArticlePreviewPanelProps) {
+  const [feedback, setFeedback] = useState<{
+    articleId: string;
+    error: string;
+    success: string;
+  }>({ articleId: "", error: "", success: "" });
+  const [busyState, setBusyState] = useState<{
+    articleId: string;
+    action: BusyAction;
+  }>({ articleId: "", action: null });
+
   if (!props.article) {
     return (
       <section className="rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-900/60 p-10 text-center transition-colors">
@@ -109,12 +133,96 @@ export function ArticlePreviewPanel(props: ArticlePreviewPanelProps) {
     );
   }
 
+  const currentId = props.article.id;
+  const actionError = feedback.articleId === currentId ? feedback.error : "";
+  const actionSuccess = feedback.articleId === currentId ? feedback.success : "";
+  const busyAction = busyState.articleId === currentId ? busyState.action : null;
+
   return (
     <ArticlePreviewWorkspace
       key={`${props.article.id}-${props.article.updatedAt}-${props.telegramChannelUrl ?? ""}`}
       {...props}
       article={props.article}
+      actionError={actionError}
+      actionSuccess={actionSuccess}
+      busyAction={busyAction}
+      setActionError={(error) =>
+        setFeedback((prev) => ({
+          articleId: currentId,
+          error,
+          success: prev.articleId === currentId ? prev.success : "",
+        }))
+      }
+      setActionSuccess={(success) =>
+        setFeedback((prev) => ({
+          articleId: currentId,
+          error: prev.articleId === currentId ? prev.error : "",
+          success,
+        }))
+      }
+      setBusyAction={(action) =>
+        setBusyState({ articleId: currentId, action })
+      }
     />
+  );
+}
+
+function buildDefaultBlueskyText(article: ArticleRecord, telegramChannelUrl?: string) {
+  if (article.blueskyPostText) return article.blueskyPostText;
+  const urlPart = article.bloggerUrl ? `\n\nRead more: ${article.bloggerUrl}` : "";
+  const tgPart = telegramChannelUrl
+    ? `${article.bloggerUrl ? "\n" : "\n\n"}📲 Instant updates: ${telegramChannelUrl}`
+    : "";
+  const tagPart = `\n\n${getBlueskyTagsForArticle(article)}`;
+  const suffix = `${urlPart}${tgPart}${tagPart}`;
+  const maxTitleLen = Math.max(40, 296 - Array.from(suffix).length);
+  const titlePart =
+    Array.from(article.seo.seoTitle).length > maxTitleLen
+      ? Array.from(article.seo.seoTitle).slice(0, maxTitleLen - 1).join("") + "…"
+      : article.seo.seoTitle;
+  return `${titlePart}${suffix}`.trim();
+}
+
+function buildDefaultFacebookText(article: ArticleRecord, telegramChannelUrl?: string) {
+  if (article.facebookPostText) return article.facebookPostText;
+  const urlPart = article.bloggerUrl
+    ? `\n\nRead the full story on Quant Post:\n${article.bloggerUrl}`
+    : "";
+  const tgPart = telegramChannelUrl
+    ? `\n\n📲 Want breaking updates the moment they drop? Join our Telegram channel:\n${telegramChannelUrl}`
+    : "";
+  const tagPart = `\n\n${getBlueskyTagsForArticle(article)}`;
+  return `${article.seo.seoTitle}\n\n${article.seo.metaDescription}${urlPart}${tgPart}${tagPart}`;
+}
+
+function buildDefaultMastodonText(article: ArticleRecord, telegramChannelUrl?: string) {
+  if (article.mastodonPostText) return article.mastodonPostText;
+  const urlPart = article.bloggerUrl ? `\n\nRead more:\n${article.bloggerUrl}` : "";
+  const tgPart = telegramChannelUrl
+    ? `\n\n⚡ Want breaking updates faster? Join our Telegram channel: ${telegramChannelUrl}`
+    : "";
+  const tagPart = `\n\n${getBlueskyTagsForArticle(article)}`;
+  const suffix = `${urlPart}${tgPart}${tagPart}`;
+  const maxBodyLen = Math.max(60, 495 - Array.from(suffix).length);
+  const fullBody = `${article.seo.seoTitle}\n\n${article.seo.metaDescription}`;
+  const trimmedBody =
+    Array.from(fullBody).length > maxBodyLen
+      ? Array.from(article.seo.seoTitle).length <= maxBodyLen
+        ? article.seo.seoTitle
+        : Array.from(article.seo.seoTitle).slice(0, maxBodyLen - 1).join("") + "…"
+      : fullBody;
+  return `${trimmedBody}${suffix}`.trim();
+}
+
+function buildDefaultTelegramText(article: ArticleRecord) {
+  if (article.telegramPostText) return article.telegramPostText;
+  const urlPart = article.bloggerUrl
+    ? `\n\nRead the full guide & report on Quant Post:\n${article.bloggerUrl}`
+    : "";
+  const tagPart = `\n\n${getBlueskyTagsForArticle(article)}`;
+  return `${article.seo.seoTitle}\n\n${article.seo.metaDescription}${urlPart}${tagPart}`.slice(
+    0,
+    1020
   );
 }
 
@@ -143,7 +251,21 @@ function ArticlePreviewWorkspace({
   onPostToFacebook,
   onPostToTelegram,
   onBroadcastSocial,
-}: Omit<ArticlePreviewPanelProps, "article"> & { article: ArticleRecord }) {
+  actionError,
+  actionSuccess,
+  busyAction,
+  setActionError,
+  setActionSuccess,
+  setBusyAction,
+}: Omit<ArticlePreviewPanelProps, "article"> & {
+  article: ArticleRecord;
+  actionError: string;
+  actionSuccess: string;
+  busyAction: BusyAction;
+  setActionError: (error: string) => void;
+  setActionSuccess: (success: string) => void;
+  setBusyAction: (action: BusyAction) => void;
+}) {
   const [activeTab, setActiveTab] = useState<PreviewTab>("preview");
   const [socialTab, setSocialTab] = useState<SocialPlatformTab>("bluesky");
   const [sharePlatforms, setSharePlatforms] = useState<{
@@ -158,23 +280,6 @@ function ArticlePreviewWorkspace({
     telegram: Boolean(telegramConnected && !article.telegramPostUrl),
   });
   const [confirmHumanReview, setConfirmHumanReview] = useState(false);
-  const [busyAction, setBusyAction] = useState<
-    | null
-    | "regen-article"
-    | "regen-image"
-    | "upload-image"
-    | "save-edit"
-    | "publish"
-    | "draft"
-    | "bsky-draft"
-    | "bsky-post"
-    | "social-draft"
-    | "mastodon-post"
-    | "facebook-post"
-    | "telegram-post"
-  >(null);
-  const [actionError, setActionError] = useState("");
-  const [actionSuccess, setActionSuccess] = useState("");
 
   // Optional custom prompt controls
   const [showImagePromptBox, setShowImagePromptBox] = useState(false);
@@ -182,64 +287,18 @@ function ArticlePreviewWorkspace({
   const [copiedPrompt, setCopiedPrompt] = useState(false);
 
   // Social promotion text initialized from saved drafts or sensible fallbacks
-  const [blueskyText, setBlueskyText] = useState(() => {
-    if (article.blueskyPostText) return article.blueskyPostText;
-    const urlPart = article.bloggerUrl ? `\n\nRead more: ${article.bloggerUrl}` : "";
-    const tgPart = telegramChannelUrl
-      ? `${article.bloggerUrl ? "\n" : "\n\n"}📲 Instant updates: ${telegramChannelUrl}`
-      : "";
-    const tagPart = `\n\n${getBlueskyTagsForArticle(article)}`;
-    const suffix = `${urlPart}${tgPart}${tagPart}`;
-    const maxTitleLen = Math.max(40, 296 - Array.from(suffix).length);
-    const titlePart =
-      Array.from(article.seo.seoTitle).length > maxTitleLen
-        ? Array.from(article.seo.seoTitle).slice(0, maxTitleLen - 1).join("") + "…"
-        : article.seo.seoTitle;
-    return `${titlePart}${suffix}`.trim();
-  });
-
-  const [facebookText, setFacebookText] = useState(() => {
-    if (article.facebookPostText) return article.facebookPostText;
-    const urlPart = article.bloggerUrl
-      ? `\n\nRead the full story on Quant Post:\n${article.bloggerUrl}`
-      : "";
-    const tgPart = telegramChannelUrl
-      ? `\n\n📲 Want breaking updates the moment they drop? Join our Telegram channel:\n${telegramChannelUrl}`
-      : "";
-    const tagPart = `\n\n${getBlueskyTagsForArticle(article)}`;
-    return `${article.seo.seoTitle}\n\n${article.seo.metaDescription}${urlPart}${tgPart}${tagPart}`;
-  });
-
-  const [mastodonText, setMastodonText] = useState(() => {
-    if (article.mastodonPostText) return article.mastodonPostText;
-    const urlPart = article.bloggerUrl ? `\n\nRead more:\n${article.bloggerUrl}` : "";
-    const tgPart = telegramChannelUrl
-      ? `\n\n⚡ Want breaking updates faster? Join our Telegram channel: ${telegramChannelUrl}`
-      : "";
-    const tagPart = `\n\n${getBlueskyTagsForArticle(article)}`;
-    const suffix = `${urlPart}${tgPart}${tagPart}`;
-    const maxBodyLen = Math.max(60, 495 - Array.from(suffix).length);
-    const fullBody = `${article.seo.seoTitle}\n\n${article.seo.metaDescription}`;
-    const trimmedBody =
-      Array.from(fullBody).length > maxBodyLen
-        ? Array.from(article.seo.seoTitle).length <= maxBodyLen
-          ? article.seo.seoTitle
-          : Array.from(article.seo.seoTitle).slice(0, maxBodyLen - 1).join("") + "…"
-        : fullBody;
-    return `${trimmedBody}${suffix}`.trim();
-  });
-
-  const [telegramText, setTelegramText] = useState(() => {
-    if (article.telegramPostText) return article.telegramPostText;
-    const urlPart = article.bloggerUrl
-      ? `\n\nRead the full guide & report on Quant Post:\n${article.bloggerUrl}`
-      : "";
-    const tagPart = `\n\n${getBlueskyTagsForArticle(article)}`;
-    return `${article.seo.seoTitle}\n\n${article.seo.metaDescription}${urlPart}${tagPart}`.slice(
-      0,
-      1020
-    );
-  });
+  const [blueskyText, setBlueskyText] = useState(() =>
+    buildDefaultBlueskyText(article, telegramChannelUrl)
+  );
+  const [facebookText, setFacebookText] = useState(() =>
+    buildDefaultFacebookText(article, telegramChannelUrl)
+  );
+  const [mastodonText, setMastodonText] = useState(() =>
+    buildDefaultMastodonText(article, telegramChannelUrl)
+  );
+  const [telegramText, setTelegramText] = useState(() =>
+    buildDefaultTelegramText(article)
+  );
 
   // Edit state initialized cleanly from props on key change
   const [editTitle, setEditTitle] = useState(article.seo.seoTitle);

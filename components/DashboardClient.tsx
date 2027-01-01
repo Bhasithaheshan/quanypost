@@ -104,9 +104,38 @@ export function DashboardClient({
     articles.find((item) => item.id === selectedArticleId) ?? null;
 
   function upsertArticle(record: ArticleRecord) {
+    const exists = articles.some((item) => item.id === record.id);
+    if (exists) {
+      // Keep left-panel pipeline alerts aligned with the updated article's quality/image state.
+      if (record.qualityReview?.verdict === "pass" && Boolean(record.featuredImageUrl)) {
+        setGenerationWarning((prevWarn) =>
+          prevWarn && /NEEDS REVIEW|missing|Featured Image|Cloudinary/i.test(prevWarn)
+            ? ""
+            : prevWarn
+        );
+        setProgressMessage((prevMsg) => {
+          if (record.status === "published") {
+            return "Article published live to Quant Post.";
+          }
+          if (prevMsg && /NEEDS REVIEW|Add or generate an image/i.test(prevMsg)) {
+            return "Article ready for your review and approval.";
+          }
+          return prevMsg;
+        });
+      } else if (
+        record.qualityReview?.verdict === "needs_review" &&
+        Boolean(record.featuredImageUrl)
+      ) {
+        setGenerationWarning((prevWarn) =>
+          prevWarn && /Featured Image|Cloudinary/i.test(prevWarn)
+            ? `Quality Audit flagged NEEDS REVIEW: ${record.qualityReview?.flags[0] ?? "Please review flagged checks before publishing."}`
+            : prevWarn
+        );
+      }
+    }
+
     setArticles((prev) => {
-      const exists = prev.some((item) => item.id === record.id);
-      if (exists) {
+      if (prev.some((item) => item.id === record.id)) {
         return prev.map((item) => (item.id === record.id ? record : item));
       }
       return [record, ...prev];

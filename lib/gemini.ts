@@ -1419,7 +1419,7 @@ export async function generateNewsArticleAndSeo(params: {
     "- imageAltText: Descriptive alt text reflecting the exact visual subject.",
     editorialCfg.imagePromptGuidance,
     "- internalLinkSuggestions: 2 to 3 internal link ideas for AI & Beyond / Quant Post.",
-    "- uncertaintyFlags: Array of strings flagging ONLY critical unverified CENTRAL factual claims, contradictory primary figures, or unconfirmed rumors/leaks that make publishing unsafe without human verification. Do NOT add items merely because future policy outcomes, technical architectures, or commercial details are not yet publicly announced. Return [] when the core news event is confirmed by reliable sources.",
+    "- uncertaintyFlags: Array of strings flagging ONLY critical unverified CENTRAL factual claims, contradictory primary figures, or unconfirmed rumors/leaks that make publishing unsafe without human verification. Do NOT add items merely because reputable sources or analysts emphasize different secondary market drivers/catalysts, or because future policy outcomes, technical architectures, or commercial details are not yet publicly announced. Return [] when the core news event is confirmed by reliable sources.",
   ]
     .filter(Boolean)
     .join("\n");
@@ -1663,7 +1663,8 @@ export async function generateSocialPostText(
   };
 
   const cfg = platformConfig[platform];
-  const reservedLen = countGraphemes(`${cfg.urlBlock}\n\n${tags}`);
+  const suffixRaw = `${cfg.urlBlock}${platform === "facebook" ? "\n\n" : "\n"}${tags}`;
+  const reservedLen = Math.max(countGraphemes(suffixRaw), Array.from(suffixRaw).length);
   const maxBodyChars = Math.max(80, cfg.maxTotal - reservedLen);
 
   const prompt = [
@@ -1716,7 +1717,11 @@ export async function generateSocialPostText(
           .trimEnd() + "…";
     }
 
-    return `${hookPart}${cfg.urlBlock}${platform === "facebook" ? "\n\n" : "\n"}${tags}`.trim();
+    const resultText = `${hookPart}${suffixRaw}`.trim();
+    if (platform === "mastodon" && Array.from(resultText).length > 500) {
+      return cfg.fallback();
+    }
+    return resultText;
   } catch {
     return cfg.fallback();
   }

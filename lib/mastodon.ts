@@ -78,6 +78,20 @@ function getCloudinaryOptimizedImageUrl(rawUrl: string): string {
   return rawUrl;
 }
 
+function extractMastodonError(
+  data: { error?: string; error_description?: string; details?: unknown } | null | undefined,
+  fallback: string
+): string {
+  const msg = data?.error_description?.trim() || data?.error?.trim();
+  return msg || fallback;
+}
+
+function clampMastodonTextInternal(text: string): string {
+  const chars = Array.from(text.trim());
+  if (chars.length <= MASTODON_MAX_CHARS) return chars.join("");
+  return chars.slice(0, MASTODON_MAX_CHARS - 1).join("").trimEnd() + "…";
+}
+
 async function uploadMediaToMastodon(params: {
   instanceUrl: string;
   accessToken: string;
@@ -93,7 +107,7 @@ async function uploadMediaToMastodon(params: {
     imgRes = await fetch(imageUrl, { signal: AbortSignal.timeout(12000) });
   }
   if (!imgRes.ok) {
-    throw new Error("Could not download featured image to attach to Mastodon.");
+    throw new Error(`Could not download featured image (${imgRes.status}) to attach to Mastodon.`);
   }
 
   const contentType = imgRes.headers.get("content-type") || "image/jpeg";
@@ -135,26 +149,47 @@ async function uploadMediaToMastodon(params: {
   const data = (await uploadRes.json().catch(() => ({}))) as {
     id?: string;
     error?: string;
+    error_description?: string;
   };
 
   if (!uploadRes.ok || !data.id) {
     throw new Error(
-      data.error ||
-        "Mastodon failed to upload featured image. Ensure the token has the write:media scope."
+      extractMastodonError(
+        data,
+        `Mastodon failed to upload featured image (HTTP ${uploadRes.status}). Ensure the token has the write:media scope.`
+      )
     );
   }
 
-  // Mastodon v2 returns HTTP 202 while processing asynchronously
+  // Mastodon v2 returns HTTP 202 while transcoding asynchronously — poll until 200.
   if (uploadRes.status === 202) {
-    for (let attempt = 0; attempt < 5; attempt++) {
-      await new Promise((r) => setTimeout(r, 700));
+    let processed = false;
+    for (let attempt = 0; attempt < 12; attempt++) {
+      await new Promise((r) => setTimeout(r, 900));
       const checkRes = await fetch(`${instanceUrl}/api/v1/media/${encodeURIComponent(data.id)}`, {
         headers: { Authorization: `Bearer ${accessToken}` },
         signal: AbortSignal.timeout(6000),
       });
       if (checkRes.status === 200) {
+        processed = true;
         break;
       }
+      if (checkRes.status >= 400) {
+        const errData = (await checkRes.json().catch(() => ({}))) as {
+          error?: string;
+          error_description?: string;
+        };
+        throw new Error(
+          extractMastodonError(
+            errData,
+            `Mastodon rejected uploaded image during processing (HTTP ${checkRes.status}).`
+          )
+        );
+      }
+    }
+    if (!processed) {
+      // Give Mastodon one final beat before status creation; status endpoint also retries on 422 processing.
+      await new Promise((r) => setTimeout(r, 1200));
     }
   }
 
@@ -178,20 +213,20 @@ export function buildFallbackMastodonText(
     : "";
   const suffix = `${urlPart}${tgPart}\n\n${tags}`;
 
-  const suffixLen = countGraphemes(suffix);
+  const suffixLen = Math.max(countGraphemes(suffix), Array.from(suffix).length);
   const maxHookLen = Math.max(60, MASTODON_MAX_CHARS - suffixLen - 4);
   const rawTitle = article.seo.seoTitle.trim();
   const rawMeta = article.seo.metaDescription.trim();
 
   let hook = `${isTool ? "⚡" : "🚨"} ${rawTitle}\n\n${rawMeta}`;
-  if (countGraphemes(hook) > maxHookLen) {
+  if (Math.max(countGraphemes(hook), Array.from(hook).length) > maxHookLen) {
     hook = `${isTool ? "⚡" : "🚨"} ${rawTitle}`;
   }
-  if (countGraphemes(hook) > maxHookLen) {
-    hook = Array.from(hook).slice(0, maxHookLen - 1).join("") + "…";
+  if (Array.from(hook).length > maxHookLen) {
+    hook = Array.from(hook).slice(0, maxHookLen - 1).join("").trimEnd() + "…";
   }
 
-  return `${hook}${suffix}`.trim();
+  return clampMastodonTextInternal(`${hook}${suffix}`.trim());
 }
 
 export async function publishPostToMastodon(params: {
@@ -229,27 +264,51 @@ export async function publishPostToMastodon(params: {
     statusBody.media_ids = [mediaId];
   }
 
-  const postRes = await fetch(`${instanceUrl}/api/v1/statuses`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(statusBody),
-    signal: AbortSignal.timeout(15000),
-  });
-
-  const postData = (await postRes.json().catch(() => ({}))) as {
-    id?: string;
-    url?: string;
-    uri?: string;
-    error?: string;
+  const postStatus = async (body: Record<string, unknown>) => {
+    const res = await fetch(`${instanceUrl}/api/v1/statuses`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(15000),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      id?: string;
+      url?: string;
+      uri?: string;
+      error?: string;
+      error_description?: string;
+    };
+    return { res, data };
   };
+
+  let { res: postRes, data: postData } = await postStatus(statusBody);
+
+  // Retry up to 2 times if Mastodon media attachment is still finishing asynchronous processing
+  for (let retry = 0; retry < 2 && postRes.status === 422; retry++) {
+    const errText = extractMastodonError(postData, "");
+    if (/processing|not finished|pending/i.test(errText)) {
+      await new Promise((r) => setTimeout(r, 2000));
+      ({ res: postRes, data: postData } = await postStatus(statusBody));
+      continue;
+    }
+    if (/language/i.test(errText) && "language" in statusBody) {
+      const withoutLang = { ...statusBody };
+      delete withoutLang.language;
+      ({ res: postRes, data: postData } = await postStatus(withoutLang));
+      continue;
+    }
+    break;
+  }
 
   if (!postRes.ok || !postData.id) {
     throw new Error(
-      postData.error ||
-        "Failed to publish status to Mastodon. Check that write:statuses scope is enabled."
+      extractMastodonError(
+        postData,
+        `Failed to publish status to Mastodon (HTTP ${postRes.status}). Check that write:statuses scope is enabled.`
+      )
     );
   }
 
