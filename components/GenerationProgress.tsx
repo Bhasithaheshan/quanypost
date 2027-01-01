@@ -104,25 +104,40 @@ export function GenerationProgress({
         </div>
       )}
 
-      {warningMessage && !errorMessage && (
-        <div
-          role="status"
-          className="rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/50 p-4 flex items-start gap-2.5"
-        >
-          <AlertTriangle
-            className="h-5 w-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5"
-            aria-hidden="true"
-          />
-          <div className="min-w-0">
-            <p className="text-sm font-semibold text-amber-900 dark:text-amber-200">
-              Article Saved — Featured Image Pending
-            </p>
-            <p className="text-xs text-amber-800 dark:text-amber-300 mt-1 break-words leading-relaxed">
-              {warningMessage}
-            </p>
+      {warningMessage && !errorMessage && (() => {
+        const lower = warningMessage.toLowerCase();
+        const isReviewOnly =
+          lower.includes("needs review") &&
+          !lower.includes("image") &&
+          !lower.includes("workers ai") &&
+          !lower.includes("cloudinary");
+        const isBoth = lower.includes("needs review") && !isReviewOnly;
+        const heading = isBoth
+          ? "Draft Saved — Image & Review Needed"
+          : isReviewOnly
+            ? "Draft Saved — Human Review Recommended"
+            : "Article Saved — Featured Image Pending";
+
+        return (
+          <div
+            role="status"
+            className="rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/50 p-4 flex items-start gap-2.5"
+          >
+            <AlertTriangle
+              className="h-5 w-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5"
+              aria-hidden="true"
+            />
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-amber-900 dark:text-amber-200">
+                {heading}
+              </p>
+              <p className="text-xs text-amber-800 dark:text-amber-300 mt-1 break-words leading-relaxed">
+                {warningMessage}
+              </p>
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       <ol className="space-y-2.5" aria-label="Article generation stages">
         {GENERATION_STAGES.map((stage) => {

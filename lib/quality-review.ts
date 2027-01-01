@@ -196,9 +196,19 @@ export function evaluateArticleQuality(params: {
     .map((f) => f.trim())
     .filter((f) => f.length > 0 && !/^none$/i.test(f));
   if (cleanedUncertainty.length > 0) {
-    factualAccuracy = "fail";
     for (const item of cleanedUncertainty.slice(0, 3)) {
-      flags.push(`Unverified/developing claim flagged by researcher: ${item}`);
+      const isBenignFutureNote =
+        /\b(not yet (?:been )?(?:publicly )?(?:detailed|released|announced|disclosed)|remains (?:speculative|undisclosed|unclear)|unreleased|pending official implementation|future outlook)\b/i.test(
+          item
+        ) &&
+        !/\b(false|fabricated|hoax|contradict|unconfirmed rumor)\b/i.test(item);
+      if (isBenignFutureNote) {
+        if (factualAccuracy === "pass") factualAccuracy = "warning";
+        flags.push(`Editorial note (undisclosed/future detail): ${item}`);
+      } else {
+        factualAccuracy = "fail";
+        flags.push(`Unverified/developing claim flagged by researcher: ${item}`);
+      }
     }
   }
 

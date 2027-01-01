@@ -1419,7 +1419,7 @@ export async function generateNewsArticleAndSeo(params: {
     "- imageAltText: Descriptive alt text reflecting the exact visual subject.",
     editorialCfg.imagePromptGuidance,
     "- internalLinkSuggestions: 2 to 3 internal link ideas for AI & Beyond / Quant Post.",
-    "- uncertaintyFlags: Array of strings flagging ONLY critical unverified CENTRAL factual claims, contradictory primary figures, or unconfirmed allegations that make publishing unsafe without human verification. Do NOT include minor secondary details, unreleased technical/commercial specifics, or standard future projections when the prose transparently states they are unreleased or projected. Return [] when the central news event is confirmed by reliable sources.",
+    "- uncertaintyFlags: Array of strings flagging ONLY critical unverified CENTRAL factual claims, contradictory primary figures, or unconfirmed rumors/leaks that make publishing unsafe without human verification. Do NOT add items merely because future policy outcomes, technical architectures, or commercial details are not yet publicly announced. Return [] when the core news event is confirmed by reliable sources.",
   ]
     .filter(Boolean)
     .join("\n");

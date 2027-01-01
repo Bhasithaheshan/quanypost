@@ -965,7 +965,7 @@ function ArticlePreviewWorkspace({
                   </span>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-1.5">
+                <div className="flex flex-wrap gap-2">
                   {(
                     [
                       ["Factual", article.qualityReview.factualAccuracy],
@@ -979,7 +979,7 @@ function ArticlePreviewWorkspace({
                   ).map(([name, st]) => (
                     <span
                       key={name}
-                      className={`inline-flex items-center justify-between rounded-lg border px-2 py-1 text-[11px] font-semibold ${
+                      className={`inline-flex items-center gap-2 rounded-lg border px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap ${
                         st === "pass"
                           ? "border-emerald-200 dark:border-emerald-800 bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-300"
                           : st === "warning"
