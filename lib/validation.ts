@@ -193,6 +193,7 @@ export const updateArticleSchema = z.object({
 
 export const publishArticleSchema = z.object({
   mode: z.enum(["publish", "draft"]).default("publish"),
+  confirmHumanReview: z.boolean().optional().default(false),
 });
 
 export const connectBlueskySchema = z.object({

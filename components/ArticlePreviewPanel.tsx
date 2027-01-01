@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import {
+  AlertTriangle,
   AtSign,
   Check,
   CheckCircle2,
@@ -17,13 +18,14 @@ import {
   Save,
   Send,
   Share2,
+  ShieldCheck,
   Sparkles,
   Tag,
   Upload,
   X,
 } from "lucide-react";
 import { getBlueskyTagsForArticle } from "@/lib/bluesky";
-import type { ArticleRecord } from "@/lib/types";
+import type { ArticleRecord, QualityCheckStatus } from "@/lib/types";
 import { resolveBloggerLabelRequirements } from "@/lib/validation";
 import { BlueskyButterflyIcon } from "./AccountsPanel";
 
@@ -58,7 +60,11 @@ interface ArticlePreviewPanelProps {
   onRegenerateArticle: (id: string, instructions?: string) => Promise<void>;
   onRegenerateImage: (id: string, customPrompt?: string) => Promise<void>;
   onUploadImage: (id: string, file: File) => Promise<void>;
-  onPublishToBlogger: (id: string, mode: "publish" | "draft") => Promise<void>;
+  onPublishToBlogger: (
+    id: string,
+    mode: "publish" | "draft",
+    confirmHumanReview?: boolean
+  ) => Promise<void>;
   onGenerateBlueskyDraft: (id: string) => Promise<void>;
   onPostToBluesky: (id: string, text: string) => Promise<void>;
   onGenerateSocialDraft: (
@@ -151,6 +157,7 @@ function ArticlePreviewWorkspace({
     mastodon: Boolean(mastodonConnected && !article.mastodonPostUrl),
     telegram: Boolean(telegramConnected && !article.telegramPostUrl),
   });
+  const [confirmHumanReview, setConfirmHumanReview] = useState(false);
   const [busyAction, setBusyAction] = useState<
     | null
     | "regen-article"
@@ -360,7 +367,7 @@ function ArticlePreviewWorkspace({
     setActionSuccess("");
     setBusyAction(mode === "publish" ? "publish" : "draft");
     try {
-      await onPublishToBlogger(article.id, mode);
+      await onPublishToBlogger(article.id, mode, confirmHumanReview);
 
       if (mode === "publish") {
         const targetPlatforms: SocialPlatformTab[] = [];
@@ -914,6 +921,89 @@ function ArticlePreviewWorkspace({
                 </div>
               </div>
             </div>
+
+            {/* Editorial & AdSense Quality Audit Panel */}
+            {article.qualityReview && (
+              <div
+                className={`rounded-xl border p-4 space-y-3 text-xs ${
+                  article.qualityReview.verdict === "needs_review"
+                    ? "border-amber-300 dark:border-amber-700 bg-amber-50/70 dark:bg-amber-950/30"
+                    : "border-emerald-200 dark:border-emerald-800/80 bg-emerald-50/40 dark:bg-emerald-950/20"
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    {article.qualityReview.verdict === "needs_review" ? (
+                      <AlertTriangle
+                        className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <ShieldCheck
+                        className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span className="font-bold text-slate-900 dark:text-slate-100">
+                      Editorial &amp; AdSense Quality Review:{" "}
+                      <span
+                        className={
+                          article.qualityReview.verdict === "needs_review"
+                            ? "text-amber-700 dark:text-amber-300"
+                            : "text-emerald-700 dark:text-emerald-300"
+                        }
+                      >
+                        {article.qualityReview.verdict === "needs_review"
+                          ? "NEEDS REVIEW"
+                          : "PASSED"}
+                      </span>
+                    </span>
+                  </div>
+                  <span className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                    {article.qualityReview.wordCount} words &bull;{" "}
+                    {article.qualityReview.sourceLinkCount} verified links
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-1.5">
+                  {(
+                    [
+                      ["Factual", article.qualityReview.factualAccuracy],
+                      ["Sources", article.qualityReview.sourceReliability],
+                      ["Original", article.qualityReview.originality],
+                      ["Category", article.qualityReview.categoryRelevance],
+                      ["SEO", article.qualityReview.seoQuality],
+                      ["Copyright", article.qualityReview.copyrightRisk],
+                      ["Image", article.qualityReview.imageRelevance],
+                    ] as Array<[string, QualityCheckStatus]>
+                  ).map(([name, st]) => (
+                    <span
+                      key={name}
+                      className={`inline-flex items-center justify-between rounded-lg border px-2 py-1 text-[11px] font-semibold ${
+                        st === "pass"
+                          ? "border-emerald-200 dark:border-emerald-800 bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-300"
+                          : st === "warning"
+                            ? "border-amber-200 dark:border-amber-800 bg-white dark:bg-slate-900 text-amber-700 dark:text-amber-300"
+                            : "border-red-200 dark:border-red-800 bg-white dark:bg-slate-900 text-red-700 dark:text-red-300"
+                      }`}
+                    >
+                      <span>{name}</span>
+                      <span>
+                        {st === "pass" ? "OK" : st === "warning" ? "WARN" : "FAIL"}
+                      </span>
+                    </span>
+                  ))}
+                </div>
+
+                {article.qualityReview.flags.length > 0 && (
+                  <ul className="space-y-1 list-disc list-inside text-[11px] text-amber-900 dark:text-amber-200">
+                    {article.qualityReview.flags.map((flag, idx) => (
+                      <li key={idx}>{flag}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
 
             {/* Rendered Blogger HTML Preview (kept on light paper canvas so inline Blogger styles render accurately) */}
             <div className="blogger-preview-paper rounded-2xl border border-slate-200 dark:border-slate-700 p-5 sm:p-8 shadow-xs">
@@ -1896,6 +1986,34 @@ function ArticlePreviewWorkspace({
           </div>
         )}
 
+        {(article.status === "needs_review" ||
+          article.qualityReview?.verdict === "needs_review") && (
+          <div className="mt-4 rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 p-3.5 text-xs space-y-2">
+            <p className="font-bold text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
+              <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Human Review Required Before Live Publish</span>
+            </p>
+            {article.qualityReview?.flags && article.qualityReview.flags.length > 0 && (
+              <ul className="list-disc list-inside text-[11px] text-amber-800 dark:text-amber-300 space-y-0.5">
+                {article.qualityReview.flags.slice(0, 3).map((flag, idx) => (
+                  <li key={idx}>{flag}</li>
+                ))}
+              </ul>
+            )}
+            <label className="flex items-start gap-2 pt-1 cursor-pointer text-slate-800 dark:text-slate-100">
+              <input
+                type="checkbox"
+                checked={confirmHumanReview}
+                onChange={(e) => setConfirmHumanReview(e.target.checked)}
+                className="mt-0.5 h-4 w-4 rounded border-amber-400 text-amber-600 focus:ring-amber-500"
+              />
+              <span className="font-semibold">
+                I have reviewed and verified all flagged items above.
+              </span>
+            </label>
+          </div>
+        )}
+
         <div className="mt-6 flex flex-wrap justify-end gap-2">
           <button
             type="button"
@@ -1906,8 +2024,13 @@ function ArticlePreviewWorkspace({
           </button>
           <button
             type="button"
+            disabled={
+              (article.status === "needs_review" ||
+                article.qualityReview?.verdict === "needs_review") &&
+              !confirmHumanReview
+            }
             onClick={() => handlePublishAction("publish")}
-            className="inline-flex items-center gap-1.5 min-h-[44px] rounded-xl bg-blue-600 px-5 py-2 text-xs font-semibold text-white hover:bg-blue-700 cursor-pointer"
+            className="inline-flex items-center gap-1.5 min-h-[44px] rounded-xl bg-blue-600 px-5 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
           >
             <Send className="h-3.5 w-3.5" aria-hidden="true" />
             Approve &amp; Publish Live
@@ -1921,6 +2044,7 @@ function ArticlePreviewWorkspace({
 function StatusBadge({ status }: { status: ArticleRecord["status"] }) {
   const styles: Record<ArticleRecord["status"], string> = {
     ready: "bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800",
+    needs_review: "bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-200 border-amber-300 dark:border-amber-700",
     draft: "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700",
     blogger_draft: "bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-200 border-amber-200 dark:border-amber-800",
     published: "bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800",
@@ -1928,6 +2052,7 @@ function StatusBadge({ status }: { status: ArticleRecord["status"] }) {
   };
   const labels: Record<ArticleRecord["status"], string> = {
     ready: "Ready for Approval",
+    needs_review: "NEEDS REVIEW",
     draft: "Local Draft",
     blogger_draft: "Saved as Blogger Draft",
     published: "Published on Blogger",

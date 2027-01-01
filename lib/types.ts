@@ -79,10 +79,28 @@ export const GENERATION_STAGES: GenerationStageInfo[] = [
 
 export type ArticleStatus =
   | "draft"
+  | "needs_review"
   | "ready"
   | "blogger_draft"
   | "published"
   | "failed";
+
+export type QualityCheckStatus = "pass" | "warning" | "fail";
+
+export interface QualityReviewReport {
+  verdict: "pass" | "needs_review";
+  factualAccuracy: QualityCheckStatus;
+  sourceReliability: QualityCheckStatus;
+  originality: QualityCheckStatus;
+  categoryRelevance: QualityCheckStatus;
+  seoQuality: QualityCheckStatus;
+  copyrightRisk: QualityCheckStatus;
+  imageRelevance: QualityCheckStatus;
+  wordCount: number;
+  sourceLinkCount: number;
+  flags: string[];
+  reviewedAt: string;
+}
 
 export interface GroundingSource {
   title: string;
@@ -146,6 +164,7 @@ export interface ArticleRecord {
   telegramMessageId?: string;
   telegramPostUrl?: string;
   telegramPostedAt?: string;
+  qualityReview?: QualityReviewReport;
   errorMessage?: string;
   createdAt: string;
   updatedAt: string;

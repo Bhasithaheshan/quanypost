@@ -3,11 +3,13 @@ import { isCurrentRequestAuthenticated } from "@/lib/auth";
 import { isBloggerInvalidGrantError, publishPostToBlogger } from "@/lib/blogger";
 import { generateBlueskyPostText } from "@/lib/gemini";
 import { buildBloggerArticleHtml } from "@/lib/html-builder";
+import { evaluateArticleQuality } from "@/lib/quality-review";
 import { getArticle, saveArticle } from "@/lib/storage";
 import {
   normalizeBloggerLabels,
   publishArticleSchema,
   resolveBloggerLabelRequirements,
+  resolveNewsCategory,
 } from "@/lib/validation";
 
 export const maxDuration = 60;
@@ -48,6 +50,46 @@ export async function POST(request: NextRequest, { params }: ParamsContext) {
     labelReqs.primaryLabel,
     labelReqs.requiredLabels
   );
+  const updatedSeo = {
+    ...existing.seo,
+    labels: normalizedLabels,
+  };
+  const qualityReview = evaluateArticleQuality({
+    topicOrHeadline: existing.toolName,
+    bodyHtml: existing.bodyHtml,
+    seo: updatedSeo,
+    sources: existing.sources,
+    featuredImageUrl: existing.featuredImageUrl,
+    imagePrompt: existing.imagePrompt,
+    contentType: existing.contentType,
+    newsCategory: resolveNewsCategory(existing) ?? undefined,
+    newsSubcategory: existing.newsSubcategory,
+  });
+
+  if (
+    !isDraft &&
+    qualityReview.verdict === "needs_review" &&
+    !parsed.data.confirmHumanReview
+  ) {
+    const flaggedRecord = await saveArticle({
+      ...existing,
+      seo: updatedSeo,
+      status: existing.bloggerPostId ? existing.status : "needs_review",
+      qualityReview,
+      updatedAt: new Date().toISOString(),
+    });
+    return NextResponse.json(
+      {
+        code: "NEEDS_HUMAN_REVIEW",
+        error: `Article is marked NEEDS REVIEW: ${
+          qualityReview.flags[0] || "Critical editorial checks require your review."
+        } Confirm human review in the Publish dialog or fix the flagged items first.`,
+        article: flaggedRecord,
+      },
+      { status: 422 }
+    );
+  }
+
   const finalHtml = buildBloggerArticleHtml({
     bodyHtml: existing.bodyHtml,
     toolName: existing.toolName,
@@ -92,6 +134,7 @@ export async function POST(request: NextRequest, { params }: ParamsContext) {
 
     const updated = await saveArticle({
       ...baseUpdated,
+      qualityReview,
       blueskyPostText,
     });
 

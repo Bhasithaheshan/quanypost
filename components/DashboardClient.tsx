@@ -340,11 +340,15 @@ export function DashboardClient({
     upsertArticle(data.article);
   }
 
-  async function handlePublishToBlogger(id: string, mode: "publish" | "draft") {
+  async function handlePublishToBlogger(
+    id: string,
+    mode: "publish" | "draft",
+    confirmHumanReview = false
+  ) {
     const res = await fetch(`/api/articles/${id}/publish`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mode }),
+      body: JSON.stringify({ mode, confirmHumanReview }),
     });
     const data = (await res.json()) as {
       article?: ArticleRecord;
@@ -352,6 +356,9 @@ export function DashboardClient({
       code?: string;
     };
     if (!res.ok || !data.article) {
+      if (data.article) {
+        upsertArticle(data.article);
+      }
       if (data.code === "BLOGGER_INVALID_GRANT" || res.status === 401) {
         setStatus((prev) => ({
           ...prev,

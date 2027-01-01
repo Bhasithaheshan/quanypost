@@ -3,6 +3,7 @@ import { isCurrentRequestAuthenticated } from "@/lib/auth";
 import { uploadFeaturedImage } from "@/lib/cloudinary";
 import { generateEditorialFeaturedImage } from "@/lib/image-generation";
 import { buildBloggerArticleHtml } from "@/lib/html-builder";
+import { evaluateArticleQuality } from "@/lib/quality-review";
 import { getArticle, saveArticle } from "@/lib/storage";
 import { regenerateImageSchema, resolveNewsCategory } from "@/lib/validation";
 
@@ -60,12 +61,35 @@ export async function POST(request: NextRequest, { params }: ParamsContext) {
       imageAltText: existing.seo.imageAltText,
     });
 
+    const nextImagePrompt =
+      parsed.data.customPrompt?.trim() || existing.imagePrompt;
+    const qualityReview = evaluateArticleQuality({
+      topicOrHeadline: existing.toolName,
+      bodyHtml: existing.bodyHtml,
+      seo: existing.seo,
+      sources: existing.sources,
+      featuredImageUrl: uploaded.secureUrl,
+      imagePrompt: nextImagePrompt,
+      contentType: existing.contentType,
+      newsCategory: resolvedCategory,
+      newsSubcategory: existing.newsSubcategory,
+    });
+
+    const nextStatus =
+      existing.status === "published" || existing.status === "blogger_draft"
+        ? existing.status
+        : qualityReview.verdict === "needs_review"
+          ? "needs_review"
+          : "ready";
+
     const updated = await saveArticle({
       ...existing,
       featuredImageUrl: uploaded.secureUrl,
       cloudinaryPublicId: uploaded.publicId,
-      imagePrompt: parsed.data.customPrompt?.trim() || existing.imagePrompt,
+      imagePrompt: nextImagePrompt,
       bloggerHtml,
+      status: nextStatus,
+      qualityReview,
       errorMessage: undefined,
       updatedAt: new Date().toISOString(),
     });

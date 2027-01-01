@@ -12,6 +12,11 @@ import {
   ensureYouTubeSectionInBody,
 } from "@/lib/html-builder";
 import {
+  ensureFinancialDisclaimerHtml,
+  ensureSourcesSectionHtml,
+  evaluateArticleQuality,
+} from "@/lib/quality-review";
+import {
   findDuplicateNewsArticles,
   isSimilarHeadline,
   saveArticle,
@@ -232,10 +237,18 @@ export async function POST(request: NextRequest) {
           stage: "preparing_html",
           message: "Formatting responsive Blogger HTML...",
         });
-        const cleanBodyHtml = ensureYouTubeSectionInBody(
+        const bodyWithVideo = ensureYouTubeSectionInBody(
           generated.bodyHtml,
           headline,
           videoId
+        );
+        const bodyWithDisclaimer = ensureFinancialDisclaimerHtml(
+          bodyWithVideo,
+          newsCategory
+        );
+        const cleanBodyHtml = ensureSourcesSectionHtml(
+          bodyWithDisclaimer,
+          research.sources
         );
         const bloggerHtml = buildBloggerArticleHtml({
           bodyHtml: cleanBodyHtml,
@@ -244,6 +257,27 @@ export async function POST(request: NextRequest) {
           featuredImageUrl,
           imageAltText: normalizedSeo.imageAltText,
         });
+
+        const qualityReview = evaluateArticleQuality({
+          topicOrHeadline: headline,
+          bodyHtml: cleanBodyHtml,
+          seo: normalizedSeo,
+          sources: research.sources,
+          featuredImageUrl,
+          imagePrompt: generated.imagePrompt,
+          contentType: newsCategory,
+          newsCategory,
+          newsSubcategory,
+          scrapedSourceExcerpt: research.sourceExcerpt,
+          uncertaintyFlags: generated.uncertaintyFlags,
+        });
+
+        const initialStatus =
+          qualityReview.verdict === "needs_review"
+            ? "needs_review"
+            : featuredImageUrl
+              ? "ready"
+              : "draft";
 
         // Stage 7: Save Draft & Ready for Explicit Approval
         const record: ArticleRecord = {
@@ -265,7 +299,8 @@ export async function POST(request: NextRequest) {
           bloggerHtml,
           sources: research.sources,
           researchSummary: research.researchBrief,
-          status: featuredImageUrl ? "ready" : "draft",
+          status: initialStatus,
+          qualityReview,
           errorMessage: imageWarning,
           createdAt: now,
           updatedAt: new Date().toISOString(),
@@ -273,13 +308,24 @@ export async function POST(request: NextRequest) {
 
         await saveArticle(record);
 
+        const reviewWarning =
+          qualityReview.verdict === "needs_review" && qualityReview.flags.length > 0
+            ? `Quality Audit flagged NEEDS REVIEW: ${qualityReview.flags[0]}`
+            : undefined;
+        const combinedWarning = [imageWarning, reviewWarning]
+          .filter(Boolean)
+          .join(" | ") || undefined;
+
         send({
           type: "complete",
           stage: "ready",
-          warning: imageWarning,
-          message: imageWarning
-            ? `${categoryDisplayName} article & SEO saved as draft. Add or generate an image before publishing.`
-            : `${categoryDisplayName} article generated and ready for your review.`,
+          warning: combinedWarning,
+          message:
+            initialStatus === "needs_review"
+              ? `${categoryDisplayName} draft saved and marked NEEDS REVIEW. Inspect the Quality Audit before publishing.`
+              : imageWarning
+                ? `${categoryDisplayName} article & SEO saved as draft. Add or generate an image before publishing.`
+                : `${categoryDisplayName} article passed quality checks and is ready for your review.`,
           article: record,
         });
       } catch (err) {

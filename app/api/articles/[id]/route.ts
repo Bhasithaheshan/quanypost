@@ -4,10 +4,12 @@ import {
   buildBloggerArticleHtml,
   ensureYouTubeSectionInBody,
 } from "@/lib/html-builder";
+import { evaluateArticleQuality } from "@/lib/quality-review";
 import { deleteArticle, getArticle, saveArticle } from "@/lib/storage";
 import {
   normalizeBloggerLabels,
   resolveBloggerLabelRequirements,
+  resolveNewsCategory,
   updateArticleSchema,
 } from "@/lib/validation";
 
@@ -72,6 +74,17 @@ export async function PATCH(request: NextRequest, { params }: ParamsContext) {
       ? data.featuredImageUrl
       : existing.featuredImageUrl;
 
+  const updatedSeo = {
+    ...existing.seo,
+    seoTitle: data.seoTitle,
+    metaDescription: data.metaDescription,
+    urlSlug: data.urlSlug,
+    primaryKeyword: data.primaryKeyword,
+    secondaryKeywords: data.secondaryKeywords,
+    labels,
+    imageAltText: data.imageAltText,
+  };
+
   const bloggerHtml = buildBloggerArticleHtml({
     bodyHtml: cleanBodyHtml,
     toolName: existing.toolName,
@@ -80,22 +93,34 @@ export async function PATCH(request: NextRequest, { params }: ParamsContext) {
     imageAltText: data.imageAltText,
   });
 
+  const qualityReview = evaluateArticleQuality({
+    topicOrHeadline: existing.toolName,
+    bodyHtml: cleanBodyHtml,
+    seo: updatedSeo,
+    sources: existing.sources,
+    featuredImageUrl,
+    imagePrompt: existing.imagePrompt,
+    contentType: existing.contentType,
+    newsCategory: resolveNewsCategory(existing) ?? undefined,
+    newsSubcategory: existing.newsSubcategory,
+  });
+
+  const nextStatus =
+    existing.status === "published" || existing.status === "blogger_draft"
+      ? existing.status
+      : qualityReview.verdict === "needs_review"
+        ? "needs_review"
+        : featuredImageUrl
+          ? "ready"
+          : "draft";
+
   const updated = await saveArticle({
     ...existing,
     featuredImageUrl,
     errorMessage: featuredImageUrl ? undefined : existing.errorMessage,
-    status:
-      existing.status === "draft" && featuredImageUrl ? "ready" : existing.status,
-    seo: {
-      ...existing.seo,
-      seoTitle: data.seoTitle,
-      metaDescription: data.metaDescription,
-      urlSlug: data.urlSlug,
-      primaryKeyword: data.primaryKeyword,
-      secondaryKeywords: data.secondaryKeywords,
-      labels,
-      imageAltText: data.imageAltText,
-    },
+    status: nextStatus,
+    qualityReview,
+    seo: updatedSeo,
     bodyHtml: cleanBodyHtml,
     bloggerHtml,
     updatedAt: new Date().toISOString(),

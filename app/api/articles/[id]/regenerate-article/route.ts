@@ -10,6 +10,11 @@ import {
   buildBloggerArticleHtml,
   ensureYouTubeSectionInBody,
 } from "@/lib/html-builder";
+import {
+  ensureFinancialDisclaimerHtml,
+  ensureSourcesSectionHtml,
+  evaluateArticleQuality,
+} from "@/lib/quality-review";
 import { getArticle, saveArticle } from "@/lib/storage";
 import {
   normalizeBloggerLabels,
@@ -102,10 +107,18 @@ export async function POST(request: NextRequest, { params }: ParamsContext) {
       ),
     };
 
-    const cleanBodyHtml = ensureYouTubeSectionInBody(
+    const bodyWithVideo = ensureYouTubeSectionInBody(
       generated.bodyHtml,
       existing.toolName,
       existing.youtubeVideoId
+    );
+    const bodyWithDisclaimer = ensureFinancialDisclaimerHtml(
+      bodyWithVideo,
+      resolvedCategory ?? existing.contentType
+    );
+    const cleanBodyHtml = ensureSourcesSectionHtml(
+      bodyWithDisclaimer,
+      research.sources
     );
 
     const bloggerHtml = buildBloggerArticleHtml({
@@ -116,6 +129,28 @@ export async function POST(request: NextRequest, { params }: ParamsContext) {
       imageAltText: normalizedSeo.imageAltText,
     });
 
+    const qualityReview = evaluateArticleQuality({
+      topicOrHeadline: existing.toolName,
+      bodyHtml: cleanBodyHtml,
+      seo: normalizedSeo,
+      sources: research.sources,
+      featuredImageUrl: existing.featuredImageUrl,
+      imagePrompt: generated.imagePrompt,
+      contentType: existing.contentType,
+      newsCategory: resolvedCategory ?? undefined,
+      newsSubcategory: existing.newsSubcategory,
+      uncertaintyFlags: generated.uncertaintyFlags,
+    });
+
+    const nextStatus =
+      existing.status === "published"
+        ? "published"
+        : qualityReview.verdict === "needs_review"
+          ? "needs_review"
+          : existing.featuredImageUrl
+            ? "ready"
+            : "draft";
+
     const updated = await saveArticle({
       ...existing,
       additionalInstructions: instructions,
@@ -125,12 +160,8 @@ export async function POST(request: NextRequest, { params }: ParamsContext) {
       bloggerHtml,
       sources: research.sources,
       researchSummary: research.researchBrief,
-      status:
-        existing.status === "published"
-          ? "published"
-          : existing.featuredImageUrl
-            ? "ready"
-            : "draft",
+      status: nextStatus,
+      qualityReview,
       errorMessage: existing.featuredImageUrl ? undefined : existing.errorMessage,
       updatedAt: new Date().toISOString(),
     });

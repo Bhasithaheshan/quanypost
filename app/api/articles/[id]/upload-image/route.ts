@@ -2,7 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { isCurrentRequestAuthenticated } from "@/lib/auth";
 import { uploadFeaturedImage } from "@/lib/cloudinary";
 import { buildBloggerArticleHtml } from "@/lib/html-builder";
+import { evaluateArticleQuality } from "@/lib/quality-review";
 import { getArticle, saveArticle } from "@/lib/storage";
+import { resolveNewsCategory } from "@/lib/validation";
 
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024; // 10 MB
 const ALLOWED_MIME_TYPES = new Set([
@@ -75,12 +77,32 @@ export async function POST(request: NextRequest, { params }: ParamsContext) {
       imageAltText: existing.seo.imageAltText,
     });
 
+    const qualityReview = evaluateArticleQuality({
+      topicOrHeadline: existing.toolName,
+      bodyHtml: existing.bodyHtml,
+      seo: existing.seo,
+      sources: existing.sources,
+      featuredImageUrl: uploaded.secureUrl,
+      imagePrompt: existing.imagePrompt,
+      contentType: existing.contentType,
+      newsCategory: resolveNewsCategory(existing) ?? undefined,
+      newsSubcategory: existing.newsSubcategory,
+    });
+
+    const nextStatus =
+      existing.status === "published" || existing.status === "blogger_draft"
+        ? existing.status
+        : qualityReview.verdict === "needs_review"
+          ? "needs_review"
+          : "ready";
+
     const updated = await saveArticle({
       ...existing,
       featuredImageUrl: uploaded.secureUrl,
       cloudinaryPublicId: uploaded.publicId,
       bloggerHtml,
-      status: existing.status === "draft" ? "ready" : existing.status,
+      status: nextStatus,
+      qualityReview,
       errorMessage: undefined,
       updatedAt: new Date().toISOString(),
     });

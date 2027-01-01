@@ -785,6 +785,98 @@ export async function discoverLatestAINews(
 }
 
 /**
+ * Queries Google News RSS for independent reporting outlets covering the same headline
+ * so the research & fact-checking pipeline has multiple verified references even when
+ * LLM search grounding returns few links.
+ */
+export async function fetchSecondaryVerificationSources(
+  headline: string,
+  primaryUrl = "",
+  limit = 4
+): Promise<Array<{ title: string; url: string; sourceName: string; summary: string }>> {
+  const cleanHeadline = headline
+    .replace(/[^\w\s$%.-]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 120);
+  if (!cleanHeadline) return [];
+
+  const normPrimary = primaryUrl.trim().replace(/\/+$/, "").toLowerCase();
+  const queryWords = cleanHeadline
+    .split(/\s+/)
+    .filter((w) => w.length >= 3)
+    .slice(0, 8)
+    .join(" ");
+  const rssUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(
+    `${queryWords || cleanHeadline} when:7d`
+  )}&hl=en-US&gl=US&ceid=US:en`;
+
+  try {
+    const res = await fetch(rssUrl, {
+      headers: {
+        "User-Agent":
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+        Accept: "application/rss+xml, text/xml, application/xml",
+      },
+      signal: AbortSignal.timeout(6000),
+      cache: "no-store",
+    });
+    if (!res.ok) return [];
+
+    const xml = await res.text();
+    const parsed = parseRssOrAtom(xml, {
+      name: "Google News",
+      url: rssUrl,
+      kind: "rss",
+      newsCategory: "ai-news",
+    });
+
+    const headlineWords = new Set(
+      cleanHeadline
+        .toLowerCase()
+        .split(/\s+/)
+        .filter((w) => w.length >= 4)
+    );
+
+    const out: Array<{ title: string; url: string; sourceName: string; summary: string }> = [];
+    const seenOutlets = new Set<string>();
+    const seenUrls = new Set<string>();
+
+    for (const item of parsed) {
+      const normUrl = item.url.trim().replace(/\/+$/, "").toLowerCase();
+      if (normPrimary && normUrl === normPrimary) continue;
+      if (seenUrls.has(normUrl)) continue;
+
+      const candidateWords = item.headline.toLowerCase().split(/\s+/);
+      let tokenMatches = 0;
+      for (const w of headlineWords) {
+        if (candidateWords.some((cw) => cw.includes(w))) tokenMatches++;
+      }
+      if (!isSimilarHeadline(cleanHeadline, item.headline) && tokenMatches < 2) {
+        continue;
+      }
+
+      const outletKey = item.sourceName.toLowerCase();
+      if (seenOutlets.has(outletKey)) continue;
+
+      seenUrls.add(normUrl);
+      seenOutlets.add(outletKey);
+      out.push({
+        title: `${item.headline} — ${item.sourceName}`,
+        url: item.url,
+        sourceName: item.sourceName,
+        summary: item.summary,
+      });
+      if (out.length >= limit) break;
+    }
+
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+/**
  * Fetches readable text context from a news source URL (best-effort) so Gemini
  * writes from real, detailed source facts rather than only a headline.
  */

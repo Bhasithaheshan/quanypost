@@ -6,7 +6,10 @@ import {
   slugify,
 } from "./validation";
 import { YOUTUBE_EMBED_PLACEHOLDER } from "./html-builder";
-import { fetchSourceArticleContext } from "./news-discovery";
+import {
+  fetchSecondaryVerificationSources,
+  fetchSourceArticleContext,
+} from "./news-discovery";
 import {
   buildFallbackBlueskyText,
   countGraphemes,
@@ -576,6 +579,7 @@ async function runWithKeyAndModelFallback<T>(
 export interface ResearchResult {
   researchBrief: string;
   sources: GroundingSource[];
+  sourceExcerpt?: string;
 }
 
 /**
@@ -697,6 +701,7 @@ export interface GeneratedArticleData {
   seo: ArticleSEO;
   imagePrompt: string;
   bodyHtml: string;
+  uncertaintyFlags?: string[];
 }
 
 /**
@@ -987,11 +992,11 @@ function getNewsResearchConfig(
     return {
       persona: `You are a senior financial market analyst and investigative desk researcher specializing in ${subLabel}.`,
       checklist: [
-        "1. Key market participants, tickers, companies, cryptocurrencies, currency pairs, or central banks involved and exact reported movement/decision.",
-        "2. Concrete verified numbers (price moves, percentage changes, interest rate basis points, CPI/GDP figures, or earnings metrics) ONLY if verified in the source or live search — never guess numbers.",
-        "3. Primary catalysts & macroeconomic context (Fed, ECB, BoE decisions, SEC/regulatory filings, earnings guidance, or liquidity flows).",
-        "4. Practical market impact for retail investors, traders, and businesses in the US and UK.",
-        "5. Key risks, opposing analyst views, caveats, or upcoming scheduled catalysts.",
+        "1. PRIMARY ACTORS & OFFICIAL RECORDS: Exact companies, tickers, exchanges (NYSE, NASDAQ, etc.), cryptocurrencies, currency pairs, central banks (Fed, ECB, BoE), or regulators (SEC, FCA) and their official announcements.",
+        "2. VERIFIED NUMBERS WITH TIMESTAMPS: Exact dates, UTC/EST timestamps, currencies, price levels, percentage moves, interest rate basis points, CPI/GDP figures, or earnings metrics — ONLY if verified in sources, explicitly marking historical baselines vs live market data.",
+        "3. ECONOMIC & MARKET BACKGROUND: Deeper macroeconomic and sector context explaining what led up to this event and how prior cycles or policy moves compare.",
+        "4. EVIDENCE-BACKED IMPACT: How this concretely affects retail investors, institutional markets, borrowers, and ordinary readers/consumers in the US and UK.",
+        "5. RISKS, COUNTERARGUMENTS & UNCERTAINTIES: Key downside risks, opposing analyst views, regulatory caveats, and an explicit line 'UNVERIFIED / UNCERTAIN CLAIMS: ...' (write 'None' only if all key claims are confirmed by reliable sources).",
       ],
     };
   }
@@ -999,31 +1004,31 @@ function getNewsResearchConfig(
   if (newsCategory === "usa-uk-news") {
     const regionLabel =
       newsSubcategory === "uk"
-        ? "United Kingdom (Westminster, UK Economy & National Affairs)"
+        ? "United Kingdom (Westminster, Parliament, UK Economy & National Affairs)"
         : newsSubcategory === "usa"
-          ? "United States (Washington, US National Affairs & Economy)"
+          ? "United States (White House, Congress, Supreme Court, US Economy & National Affairs)"
           : "United States and United Kingdom National & Transatlantic Affairs";
 
     return {
       persona: `You are a senior national news desk researcher covering ${regionLabel}.`,
       checklist: [
-        "1. Exact people, government agencies, courts, leaders, or institutions involved and what officially happened or was announced.",
-        "2. Verified dates, locations, policy specifics, legislative votes, court rulings, or economic figures from reliable primary reporting.",
-        "3. Clear distinction between confirmed official facts/actions versus unverified allegations, political commentary, or developing reports.",
-        "4. Broader public, legal, economic, or international significance for readers in the US and UK.",
-        "5. Next official steps, response from key stakeholders, and open questions.",
+        "1. PRIMARY RECORDS & KEY ACTORS: Exact people, government departments, courts, lawmakers, organizations, and official documents/announcements involved.",
+        "2. VERIFIED TIMELINE & DETAILS: Confirmed dates, locations, policy specifics, legislative votes, court rulings, or economic statistics cross-checked across multiple reliable outlets.",
+        "3. FACTS VS STATEMENTS/ALLEGATIONS: Strictly separate confirmed factual outcomes from political statements, partisan arguments, unverified allegations, or opposing perspectives.",
+        "4. REAL-WORLD PUBLIC & ECONOMIC EFFECTS: How this affects ordinary citizens, businesses, public services, and the broader US/UK/international economy, including relevant historical or institutional US/UK context.",
+        "5. NEXT OFFICIAL STEPS & UNCERTAINTIES: Upcoming votes, deadlines, or appeals, plus an explicit line 'UNVERIFIED / UNCERTAIN CLAIMS: ...' (write 'None' only if key claims are independently verified).",
       ],
     };
   }
 
   return {
-    persona: "You are an investigative AI technology news researcher.",
+    persona: "You are a senior investigative AI and technology desk researcher.",
     checklist: [
-      "1. Who is involved (companies, labs, researchers, or regulators) and exact announcement details.",
-      "2. Concrete facts, numbers, benchmarks, pricing, availability, or release timeline ONLY if verified in the source or search.",
-      "3. Technical or business context: how this compares to prior releases or competing platforms.",
-      "4. Industry impact for developers, enterprises, and everyday users in the US and UK.",
-      "5. Any caveats, limitations, or unanswered questions.",
+      "1. OFFICIAL ANNOUNCEMENT & TECHNICAL SPECS: Exact company/lab/researchers, model/product names, launch dates, technical architecture, licensing, pricing, and verified specifications from official documentation or papers.",
+      "2. HOW IT WORKS IN PLAIN ENGLISH: Underlying technical mechanism (training, inference, benchmarks, hardware, workflows) explained clearly without marketing jargon.",
+      "3. CLAIMS VS VERIFIED CAPABILITIES: Strictly separate what the AI company announced from independently verified benchmarks, third-party reviews, or peer-reviewed evidence.",
+      "4. REAL-WORLD USE CASES, RISKS & LIMITATIONS: Practical enterprise/consumer workflows alongside real technical limitations, safety/privacy risks, compute costs, and business implications.",
+      "5. COMPETITIVE CONTEXT & UNCERTAINTIES: Comparison to competing models/releases, plus an explicit line 'UNVERIFIED / UNCERTAIN CLAIMS: ...' (write 'None' only if key specs and claims are verified).",
     ],
   };
 }
@@ -1053,11 +1058,19 @@ export async function researchAINews(params: {
     additionalInstructions,
   } = params;
 
-  const scrapedSource = sourceUrl
-    ? await fetchSourceArticleContext(sourceUrl)
-    : null;
+  const [scrapedSource, secondaryOutlets] = await Promise.all([
+    sourceUrl ? fetchSourceArticleContext(sourceUrl) : Promise.resolve(null),
+    fetchSecondaryVerificationSources(headline, sourceUrl || "", 4),
+  ]);
 
   const researchCfg = getNewsResearchConfig(newsCategory, newsSubcategory);
+
+  const secondaryContextBlock =
+    secondaryOutlets.length > 0
+      ? `\n--- INDEPENDENT CORROBORATING SOURCES (${secondaryOutlets.length}) ---\n${secondaryOutlets
+          .map((s, idx) => `${idx + 1}. [${s.sourceName}] ${s.title}`)
+          .join("\n")}`
+      : "";
 
   const contextLines = [
     `News Category: ${newsCategory}${newsSubcategory ? ` (${newsSubcategory})` : ""}`,
@@ -1070,25 +1083,27 @@ export async function researchAINews(params: {
       ? `Publisher Instructions: ${additionalInstructions}`
       : "",
     scrapedSource?.excerpt
-      ? `\n--- SOURCE ARTICLE EXCERPT ---\n${scrapedSource.excerpt}\n`
+      ? `\n--- SOURCE ARTICLE EXCERPT (EXTRACT FACTS ONLY — DO NOT COPY PROSE) ---\n${scrapedSource.excerpt}\n`
       : "",
+    secondaryContextBlock,
   ]
     .filter(Boolean)
     .join("\n");
 
   const prompt = [
     researchCfg.persona,
-    "Analyze and research this breaking news story thoroughly using recent, authoritative facts:",
+    "Conduct thorough, independent, multi-source journalistic research on this developing story using live Google Search grounding and primary sources:",
     contextLines,
     "",
     "Produce a strictly factual, journalist-grade research dossier covering:",
     ...researchCfg.checklist,
     "",
-    "CRITICAL RULES:",
-    "- Keep the research dossier concise and factual (220-300 words, crisp bullet points).",
-    "- NEVER fabricate quotes, stats, prices, benchmarks, dates, or URLs.",
-    "- Clearly separate verified facts from allegations, analyst speculation, or unconfirmed reports.",
-    "- Prioritize recent developments — never present old news as newly breaking.",
+    "CRITICAL FACT-CHECKING RULES:",
+    "- Write a detailed, structured factual dossier (320-450 words, crisp verified notes) with exact dates, figures, currencies, institutions, and background context.",
+    "- Prefer official announcements, government/regulatory releases, research papers, and reputable news organizations; cross-check major claims across multiple sources.",
+    "- NEVER fabricate quotations, reactions, statistics, benchmarks, prices, predictions, or URLs.",
+    "- Clearly mark historical data vs live/current figures, and distinguish verified facts from claims, allegations, or company marketing.",
+    "- Always finish with the line `UNVERIFIED / UNCERTAIN CLAIMS:` noting any major claims lacking secondary verification (or `None` if verified).",
   ].join("\n");
 
   let response;
@@ -1103,7 +1118,7 @@ export async function researchAINews(params: {
           contents: prompt,
           config: {
             tools: [{ googleSearch: {} }],
-            temperature: 0.25,
+            temperature: 0.2,
             abortSignal,
           },
         });
@@ -1128,7 +1143,7 @@ export async function researchAINews(params: {
             model,
             contents: prompt,
             config: {
-              temperature: 0.25,
+              temperature: 0.2,
               abortSignal,
             },
           });
@@ -1182,7 +1197,21 @@ export async function researchAINews(params: {
     if (sources.length >= 8) break;
   }
 
-  return { researchBrief, sources };
+  for (const sec of secondaryOutlets) {
+    if (seenUrls.has(sec.url)) continue;
+    seenUrls.add(sec.url);
+    sources.push({
+      title: sec.title,
+      url: sec.url,
+    });
+    if (sources.length >= 8) break;
+  }
+
+  return {
+    researchBrief,
+    sources,
+    sourceExcerpt: scrapedSource?.excerpt,
+  };
 }
 
 function getNewsEditorialConfig(
@@ -1190,6 +1219,7 @@ function getNewsEditorialConfig(
   newsSubcategory = ""
 ): {
   systemPersona: string;
+  categoryRules: string[];
   sectionGuidance: string[];
   labelGuidance: string;
   imagePromptGuidance: string;
@@ -1197,51 +1227,73 @@ function getNewsEditorialConfig(
   if (newsCategory === "financial-news") {
     const subHint =
       newsSubcategory === "cryptocurrency"
-        ? "include 'Cryptocurrency' and relevant asset tags (e.g. 'Bitcoin', 'Ethereum', 'Blockchain')"
+        ? "include 'Cryptocurrency' plus 4–6 relevant tags (e.g. 'Bitcoin', 'Ethereum', 'Blockchain', 'Crypto Regulation', 'Digital Assets')"
         : newsSubcategory === "forex"
-          ? "include 'Forex' and relevant macro/currency tags (e.g. 'Federal Reserve', 'Central Banks', 'Currency Markets')"
+          ? "include 'Forex' plus 4–6 relevant tags (e.g. 'Federal Reserve', 'Central Banks', 'Currency Markets', 'Interest Rates', 'Macroeconomics')"
           : newsSubcategory === "stock-market"
-            ? "include 'Stock Market' and relevant equity tags (e.g. 'NASDAQ', 'S&P 500', 'Earnings')"
-            : "include relevant tags such as 'Stock Market', 'Cryptocurrency', 'Forex', or 'Markets'";
+            ? "include 'Stock Market' plus 4–6 relevant tags (e.g. 'NASDAQ', 'S&P 500', 'Wall Street', 'Corporate Earnings', 'Equities')"
+            : "include 4–6 relevant tags such as 'Stock Market', 'Cryptocurrency', 'Forex', 'Central Banks', 'Global Economy'";
 
     return {
       systemPersona:
-        "You are a senior financial and markets editor at 'Quant Post', writing clear, authoritative market journalism (similar to Bloomberg, Reuters Markets, or Financial Times) for US and UK readers.",
-      sectionGuidance: [
-        "  * Key Market Takeaways (concise bullet summary of the move, catalyst, and affected assets)",
-        "  * What Happened: Market Move & Core Details (verified figures and official statements only)",
-        "  * Key Drivers Behind the Move (earnings, regulation, macro data, or central bank policy)",
-        "  * Why This Matters for Investors & Global Markets",
-        "  * What to Watch Next / Risks Ahead",
+        "You are a senior financial and markets editor at 'AI & Beyond (Quant Post)', writing deeply informative, original financial journalism in natural, professional American English (aligned with Bloomberg, Reuters, and Financial Times editorial rigor).",
+      categoryRules: [
+        "- Prioritize official financial institutions, exchanges, regulators (Fed, ECB, BoE, SEC, FCA, NYSE, NASDAQ), and verified market data.",
+        "- Include exact verified dates, currencies, percentages, basis points, and timestamps; explicitly distinguish historical baselines from live/current figures.",
+        "- Provide rich economic background, evidence-backed market implications, and original educational explanations so investors AND everyday readers gain real value beyond a headline summary.",
+        "- NEVER invent financial numbers, analyst targets, or predictions; NEVER promise profits or guaranteed returns.",
+        "- Include an explicit Financial Risk Disclaimer paragraph clearly stating the report is informational and not financial advice.",
       ],
-      labelGuidance: `- labels: MUST include exact 'Financial News' first, plus 2 to 4 tightly relevant Blogger labels (${subHint}). Never replace 'Financial News'.`,
+      sectionGuidance: [
+        "  * Key Takeaways (concise bullet summary of confirmed numbers, catalysts, and market scope)",
+        "  * Detailed Market Explanation & Verified Data (facts, dates, currencies, percentages)",
+        "  * Economic Background & Historical Context (clearly separated from current market data)",
+        "  * Key Developments & Policy/Regulatory Catalysts",
+        "  * Original Market Analysis & Educational Breakdown (explain underlying mechanics for everyday readers)",
+        "  * Why It Matters to Investors and Ordinary Readers",
+        "  * Risks, Volatility Factors & Future Catalysts to Watch (include Financial Risk Disclaimer)",
+        "  * Conclusion & Sources and References",
+      ],
+      labelGuidance: `- labels: MUST include exact 'Financial News' first, plus 4 to 6 tightly relevant Blogger tags (${subHint}) for 5–8 total labels. Never replace 'Financial News'.`,
       imagePromptGuidance:
-        "- imagePrompt: Write a concrete, story-specific 16:9 editorial visual description depicting the EXACT asset, institution, or public figure in this headline (for example: if Bitcoin, a realistic studio close-up of a metallic Bitcoin hardware medallion over an atmospheric financial trading screen glow; if NVIDIA/Apple earnings, sleek semiconductor/hardware and Wall Street trading floor bokeh; if Fed/BoE/Forex, neoclassical central bank facade or crisp dollar/pound/euro currency symbols in dramatic editorial lighting). STRICTLY zero readable text overlays, zero gibberish chart numbers, zero watermarks.",
+        "- imagePrompt: Write a concrete, story-specific 16:9 editorial visual description depicting the EXACT asset, institution, or public figure in this headline (for example: if Bitcoin, a realistic studio close-up of a metallic Bitcoin hardware medallion over an atmospheric financial trading screen glow; if NVIDIA/Apple earnings, sleek semiconductor/hardware and Wall Street trading floor bokeh; if Fed/BoE/Forex, neoclassical central bank facade or crisp currency symbolism in dramatic editorial lighting). STRICTLY zero readable text overlays, zero gibberish chart numbers, zero watermarks.",
     };
   }
 
   if (newsCategory === "usa-uk-news") {
     const sub = newsSubcategory.trim().toLowerCase();
-    const languageTone =
+    const regionScope =
       sub === "uk"
-        ? "British English (appropriate for UK readers, similar to BBC News / Financial Times / The Guardian)"
-        : "clear authoritative American/international journalism English (similar to Associated Press / Reuters / NPR)";
+        ? "United Kingdom national affairs with clear US/international context"
+        : sub === "usa"
+          ? "United States national affairs with clear international context"
+          : "United States and United Kingdom national & transatlantic affairs";
 
     const labelSpec =
       sub === "uk"
-        ? "MUST include exact 'UK News' first, plus 2 to 4 relevant tags (e.g., 'Westminster', 'UK Economy', 'Breaking News', 'Policy')."
+        ? "MUST include exact 'UK News' first, plus 4 to 6 relevant tags (e.g., 'Westminster', 'UK Economy', 'UK Government', 'Policy Analysis', 'Breaking News') for 5–8 total labels."
         : sub === "usa"
-          ? "MUST include exact 'USA News' first, plus 2 to 4 relevant tags (e.g., 'Washington', 'US Economy', 'Breaking News', 'Policy')."
-          : "MUST include exact 'USA News' first AND 'UK News' as an additional label, plus 1 to 3 relevant tags (e.g., 'World News', 'Breaking News', 'Transatlantic').";
+          ? "MUST include exact 'USA News' first, plus 4 to 6 relevant tags (e.g., 'Washington', 'US Economy', 'US Policy', 'Federal Government', 'Breaking News') for 5–8 total labels."
+          : "MUST include exact 'USA News' first AND 'UK News' second, plus 3 to 5 relevant tags (e.g., 'Transatlantic Affairs', 'Economic Policy', 'World News', 'Breaking News') for 5–8 total labels.";
 
     return {
-      systemPersona: `You are a senior national affairs editor at 'Quant Post', writing accurate, balanced breaking news journalism in ${languageTone}. Distinguish verified facts from allegations or developing claims.`,
+      systemPersona: `You are a senior national affairs editor at 'AI & Beyond (Quant Post)', covering ${regionScope} in natural, professional American English (following Associated Press and Reuters standards for fairness, verification, and explanatory journalism).`,
+      categoryRules: [
+        "- Prioritize official government announcements, court documents, legislative records, and multi-source verified reporting.",
+        "- Explicitly identify all key people, agencies, courts, and organizations involved, and provide thorough institutional/policy background (explaining US or UK governance context clearly for international readers).",
+        "- Explain real-world consequences for ordinary citizens, businesses, public institutions, and the economy.",
+        "- Strictly separate confirmed facts from political statements, partisan spin, or unverified allegations, and explain relevant competing perspectives fairly.",
+        "- NEVER invent quotations, public reactions, statistics, or sensationalized clickbait claims.",
+      ],
       sectionGuidance: [
-        "  * Key Facts at a Glance (bullet summary clearly distinguishing confirmed developments from developing claims)",
-        "  * What Happened & Timeline of Events",
-        "  * Official Statements & Political/Public Response",
-        "  * Why This Matters: National & Transatlantic Impact",
-        "  * What Happens Next",
+        "  * Key Takeaways (distinguishing confirmed official facts from developing or disputed claims)",
+        "  * Detailed Breakdown of What Happened",
+        "  * Background and Institutional Context (US/UK historical & policy framing for global readers)",
+        "  * Important Developments & Official Perspectives (fairly covering key viewpoints)",
+        "  * Original Explanatory Analysis",
+        "  * Why It Matters: Impact on Citizens, Businesses & Economy",
+        "  * Future Developments to Watch",
+        "  * Conclusion & Sources and References",
       ],
       labelGuidance: `- labels: ${labelSpec} Never drop 'USA News' or 'UK News'.`,
       imagePromptGuidance:
@@ -1251,24 +1303,34 @@ function getNewsEditorialConfig(
 
   return {
     systemPersona:
-      "You are a senior AI news editor at 'Quant Post', writing breaking technology journalism for US and UK readers (similar to The Verge, Ars Technica, or MIT Technology Review).",
+      "You are a senior AI and technology editor at 'AI & Beyond (Quant Post)', writing original, technically accurate journalism in natural, professional American English (similar to Ars Technica and MIT Technology Review) aligned with Google AdSense educational value standards.",
+    categoryRules: [
+      "- Rely on verified official company announcements, research papers, technical documentation, and reputable technology outlets.",
+      "- Verify exact model names, product names, launch dates, benchmarks, pricing, and specs — never invent features or hype announcements.",
+      "- Explain the underlying AI technology and how it works in simple, accessible language for non-specialists.",
+      "- Discuss concrete real-world applications alongside honest technical limitations, safety/privacy risks, cost/compute trade-offs, and business/industry implications.",
+      "- Strictly separate company-announced marketing claims from independently verified capabilities.",
+    ],
     sectionGuidance: [
-      "  * Key Highlights (bullet summary / Key Takeaways box via <ul> or <blockquote>)",
-      "  * What Happened & Core Details",
-      "  * Why This Matters for the AI Industry (and Users/Developers)",
-      "  * How It Compares / Availability & Access (only verified facts)",
-      "  * What Happens Next / Bottom Line",
+      "  * Key Takeaways (concise summary of verified release facts and significance)",
+      "  * Detailed Explanation: What Was Announced & Verified Specifications",
+      "  * How the Technology Works (plain-English technical explanation)",
+      "  * Background & Industry Context (how it compares to existing AI systems)",
+      "  * Real-World Use Cases & Business Implications",
+      "  * Limitations, Risks & Open Challenges (independent critical lens)",
+      "  * Future Developments to Watch",
+      "  * Conclusion & Sources and References",
     ],
     labelGuidance:
-      "- labels: MUST include exact 'AI News' first, plus 2 to 4 tightly relevant Blogger labels (e.g., 'Artificial Intelligence', 'OpenAI', 'Google AI', 'AI Models', 'AI Agents', 'AI Policy', 'Technology'). Never replace 'AI News'.",
+      "- labels: MUST include exact 'AI News' first, plus 4 to 6 tightly relevant Blogger tags (e.g., 'Artificial Intelligence', 'Generative AI', 'AI Models', 'OpenAI', 'Google Gemini', 'AI Policy', 'Enterprise AI') for 5–8 total labels. Never replace 'AI News'.",
     imagePromptGuidance:
       "- imagePrompt: Write a concrete, story-specific 16:9 editorial art prompt tailored to the EXACT people, companies, and announcement in this story (for example: if Sam Altman and OpenAI, depict Sam Altman in a clean modern glass research keynote studio; if robotics or chips, depict realistic precision robotics or silicon wafers in dramatic studio lighting). Strictly NO generic floating glowing brains, NO garbled text, NO fake logos, NO watermarks.",
   };
 }
 
 /**
- * Steps 2 & 3 (News Hub): Write a compelling, reader-hooked US/UK journalism article
- * tailored to AI News, Financial News, or USA / UK News + SEO metadata + mandatory labels.
+ * Steps 2 & 3 (News Hub): Write high-value, original, AdSense-compliant US/UK
+ * journalism tailored to AI News, Financial News, or USA / UK News + SEO metadata.
  */
 export async function generateNewsArticleAndSeo(params: {
   headline: string;
@@ -1303,13 +1365,12 @@ export async function generateNewsArticleAndSeo(params: {
 
   const systemInstruction = [
     editorialCfg.systemPersona,
-    "Your goal is to hook readers immediately from the first sentence and deliver crisp, original, trustworthy reporting.",
-    "STRICT INTEGRITY RULES:",
-    "- Report ONLY verified facts from the research dossier and sources.",
-    "- Clearly separate verified facts from allegations, analyst opinions, or developing reports.",
-    "- NEVER invent statistics, stock/crypto prices, benchmarks, quotes, release dates, or prices.",
-    "- NEVER use robotic clichés ('In today's rapidly evolving world', 'delve into', 'game-changer', 'revolutionize').",
-    "- Avoid keyword stuffing; write for human clarity and editorial authority.",
+    "GOOGLE ADSENSE & ORIGINAL JOURNALISM MANDATE:",
+    "- Write independently in natural, clear, professional American English for human readers — NEVER copy or lightly paraphrase any source article.",
+    "- Every section must add genuine explanatory value, original context, comparisons, or useful analysis — zero repetitive filler, zero template fluff, and never repeat the same point across sections.",
+    "- Avoid robotic AI openings and closings ('In today's fast-paced world', 'delve into', 'game-changer', 'revolutionize', 'testament to', 'in conclusion, it is clear').",
+    "- Attribute claims accurately with direct source links ONLY from the verified sources list — NEVER fabricate URLs, quotes, or statistics.",
+    "- If any major central claim lacks reliable independent confirmation, report it cautiously as uncertain and record it in `uncertaintyFlags` so a human editor reviews it before publishing.",
   ].join("\n");
 
   const hasVideo = Boolean(youtubeUrl?.trim());
@@ -1322,9 +1383,9 @@ export async function generateNewsArticleAndSeo(params: {
     : editorialCfg.sectionGuidance;
 
   const prompt = [
-    `Write a high-impact, original breaking news article and SEO package about: "${headline}".`,
+    `Write a thorough, original, AdSense-ready journalism article and SEO package about: "${headline}".`,
     hasVideo
-      ? `Optional YouTube Video to embed: ${youtubeUrl} (place the exact token ${YOUTUBE_EMBED_PLACEHOLDER} inside a short video section)`
+      ? `Optional YouTube Video to embed: ${youtubeUrl} (place the exact token ${YOUTUBE_EMBED_PLACEHOLDER} inside a dedicated video section)`
       : "No YouTube video provided — do NOT include any video embed placeholder or fake video section.",
     additionalInstructions
       ? `Publisher Instructions (prioritize carefully): ${additionalInstructions}`
@@ -1333,27 +1394,32 @@ export async function generateNewsArticleAndSeo(params: {
     "--- VERIFIED NEWS RESEARCH DOSSIER ---",
     researchBrief,
     "",
-    "--- VERIFIED SOURCES ---",
+    "--- VERIFIED SOURCES (USE ONLY THESE EXACT URLs) ---",
     sourceList,
+    "",
+    "CATEGORY-SPECIFIC EDITORIAL RULES:",
+    ...editorialCfg.categoryRules,
     "",
     "ARTICLE STRUCTURE & HTML REQUIREMENTS:",
     "- Format `bodyHtml` using clean, semantic HTML tags ONLY: <h2>, <h3>, <p>, <ul>, <ol>, <li>, <strong>, <em>, <blockquote>, <table>/<thead>/<tbody>/<tr>/<th>/<td>, and <a href=\"...\" target=\"_blank\" rel=\"noopener noreferrer\">.",
     "- Do NOT include <html>, <head>, <body>, <article>, <h1>, <script>, <style>, or <iframe> tags inside `bodyHtml`.",
-    "- Open with a crisp, punchy 2-paragraph lead (no generic throat-clearing) explaining what happened and why readers should care right now.",
-    "- Organize the body with scannable editorial sections such as:",
+    "- Target 650–1,050 words of genuinely informative, well-structured prose (never pad short breaking stories with forced or hollow sections — omit any optional heading if facts don't support it).",
+    "- Start with a sharp, informative 2-paragraph introduction explaining what happened and why it matters immediately.",
+    "- Adapt descriptive <h2> and <h3> headings cleanly across these editorial beats:",
     ...sectionsWithVideo,
-    "- Include 1 to 3 contextual external links to verified sources above using <a href=\"...\" target=\"_blank\" rel=\"noopener noreferrer\">.",
+    "- Include 2 to 5 contextual inline links AND a concise `<h2>Sources &amp; References</h2>` `<ul>` section at the end using ONLY verified URLs from VERIFIED SOURCES.",
     "",
-    "SEO & LABEL REQUIREMENTS:",
-    "- seoTitle: Crisp, compelling news headline (52-68 chars) that earns clicks honestly without clickbait.",
-    "- metaDescription: Engaging 140-160 character summary.",
+    "SEO, READABILITY & QUALITY REVIEW OUTPUT:",
+    "- seoTitle: Unique, compelling, factual headline (52-68 chars) with zero sensational clickbait.",
+    "- metaDescription: Natural 135-158 character summary accurately reflecting the article (strictly keep <= 160 chars).",
     "- urlSlug: Clean lowercase hyphenated slug.",
-    "- primaryKeyword: Natural search topic.",
-    "- secondaryKeywords: 4 to 7 relevant search terms.",
+    "- primaryKeyword: Natural primary search phrase (avoid keyword stuffing in prose).",
+    "- secondaryKeywords: 5 to 7 relevant supporting search terms.",
     editorialCfg.labelGuidance,
-    "- imageAltText: Descriptive alt text reflecting the actual subject of the 16:9 featured cover image.",
+    "- imageAltText: Descriptive alt text reflecting the exact visual subject.",
     editorialCfg.imagePromptGuidance,
-    "- internalLinkSuggestions: 2 to 3 internal link ideas for Quant Post.",
+    "- internalLinkSuggestions: 2 to 3 internal link ideas for AI & Beyond / Quant Post.",
+    "- uncertaintyFlags: Array of strings flagging ONLY critical unverified CENTRAL factual claims, contradictory primary figures, or unconfirmed allegations that make publishing unsafe without human verification. Do NOT include minor secondary details, unreleased technical/commercial specifics, or standard future projections when the prose transparently states they are unreleased or projected. Return [] when the central news event is confirmed by reliable sources.",
   ]
     .filter(Boolean)
     .join("\n");
@@ -1369,7 +1435,7 @@ export async function generateNewsArticleAndSeo(params: {
           contents: prompt,
           config: {
             systemInstruction,
-            temperature: 0.65,
+            temperature: 0.45,
             abortSignal,
             responseMimeType: "application/json",
             responseSchema: {
@@ -1401,6 +1467,10 @@ export async function generateNewsArticleAndSeo(params: {
                     required: ["anchorText", "suggestedTopic", "suggestedSlug"],
                   },
                 },
+                uncertaintyFlags: {
+                  type: Type.ARRAY,
+                  items: { type: Type.STRING },
+                },
                 bodyHtml: { type: Type.STRING },
               },
               required: [
@@ -1413,6 +1483,7 @@ export async function generateNewsArticleAndSeo(params: {
                 "imageAltText",
                 "imagePrompt",
                 "internalLinkSuggestions",
+                "uncertaintyFlags",
                 "bodyHtml",
               ],
             },
@@ -1420,8 +1491,8 @@ export async function generateNewsArticleAndSeo(params: {
         });
         return parseArticleJsonResponse(res, model);
       },
-      26_000,
-      20_000
+      28_000,
+      22_000
     );
   } catch (err) {
     throw formatGeminiError(err, "AI News article writing failed");
@@ -1430,7 +1501,7 @@ export async function generateNewsArticleAndSeo(params: {
   const seoTitle = String(parsed.seoTitle || headline).trim();
   const metaDescription = String(
     parsed.metaDescription ||
-      `Latest AI News on Quant Post: ${headline}. Full breakdown, key details, and industry impact.`
+      `Full analysis and verified reporting on ${headline}. Read key facts, background context, and market or industry impact on AI & Beyond.`
   ).trim();
   const urlSlug = slugify(String(parsed.urlSlug || seoTitle));
   const primaryKeyword = String(parsed.primaryKeyword || headline).trim();
@@ -1443,7 +1514,8 @@ export async function generateNewsArticleAndSeo(params: {
   const labels = normalizeBloggerLabels(
     rawLabels,
     labelReqs.primaryLabel,
-    labelReqs.requiredLabels
+    labelReqs.requiredLabels,
+    8
   );
   const imageAltText = String(
     parsed.imageAltText || `Editorial cover visual for ${seoTitle}`
@@ -1470,6 +1542,10 @@ export async function generateNewsArticleAndSeo(params: {
         .filter((s) => s.anchorText && s.suggestedTopic)
     : [];
 
+  const uncertaintyFlags = Array.isArray(parsed.uncertaintyFlags)
+    ? parsed.uncertaintyFlags.map((u) => String(u).trim()).filter(Boolean)
+    : [];
+
   const bodyHtml = String(parsed.bodyHtml || "").trim();
   if (!bodyHtml) {
     throw new Error("Gemini generated an empty news article body.");
@@ -1488,6 +1564,7 @@ export async function generateNewsArticleAndSeo(params: {
     },
     imagePrompt,
     bodyHtml,
+    uncertaintyFlags,
   };
 }
 

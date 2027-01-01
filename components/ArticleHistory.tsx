@@ -19,7 +19,7 @@ interface ArticleHistoryProps {
   onDelete: (id: string) => Promise<void>;
 }
 
-type FilterValue = "all" | "ready" | "blogger_draft" | "published";
+type FilterValue = "all" | "ready" | "needs_review" | "blogger_draft" | "published";
 
 export function ArticleHistory({
   articles,
@@ -113,6 +113,7 @@ export function ArticleHistory({
             [
               ["all", `All (${articles.length})`],
               ["ready", "Ready"],
+              ["needs_review", "Needs Review"],
               ["blogger_draft", "Blogger Drafts"],
               ["published", "Published"],
             ] as const
@@ -332,6 +333,10 @@ function HistoryStatusPill({ status }: { status: ArticleStatus }) {
     ready: {
       text: "Ready",
       classes: "bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800",
+    },
+    needs_review: {
+      text: "NEEDS REVIEW",
+      classes: "bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-200 border-amber-300 dark:border-amber-700",
     },
     draft: {
       text: "Draft",
