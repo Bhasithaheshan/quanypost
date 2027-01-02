@@ -19,6 +19,8 @@ import {
   fetchSourceArticleContext,
 } from "./news-discovery";
 import {
+  assembleBlueskyPost,
+  buildBlueskySuffixAndBudget,
   buildFallbackBlueskyText,
   countGraphemes,
   getBlueskyTagsForArticle,
@@ -1442,7 +1444,7 @@ export async function generateNewsArticleAndSeo(params: {
     "- imageAltText: Descriptive alt text reflecting the exact visual subject.",
     editorialCfg.imagePromptGuidance,
     "- internalLinkSuggestions: 2 to 3 internal link ideas for AI & Beyond / Quant Post.",
-    "- uncertaintyFlags: Array of strings flagging ONLY critical unverified CENTRAL factual claims, contradictory primary figures, or unconfirmed rumors/leaks that make publishing unsafe without human verification. Do NOT add items merely because reputable sources or analysts emphasize different secondary market drivers/catalysts, or because future policy outcomes, technical architectures, or commercial details are not yet publicly announced. Return [] when the core news event is confirmed by reliable sources.",
+    "- uncertaintyFlags: Array of strings flagging ONLY critical unverified CENTRAL factual claims, contradictory primary figures, or unconfirmed rumors/leaks that make publishing unsafe without human verification. Do NOT add items merely because internal/proprietary algorithmic or operational criteria are undisclosed, because reputable sources emphasize different secondary market drivers/catalysts, or because future policy outcomes or commercial details are not yet publicly announced. Return [] when the core news event is confirmed by reliable sources.",
   ]
     .filter(Boolean)
     .join("\n");
@@ -1702,7 +1704,18 @@ export async function generateSocialPostText(
   const cfg = platformConfig[platform];
   const suffixRaw = `${cfg.urlBlock}${platform === "facebook" ? "\n\n" : "\n"}${tags}`;
   const reservedLen = Math.max(countGraphemes(suffixRaw), Array.from(suffixRaw).length);
-  const maxBodyChars = Math.max(80, cfg.maxTotal - reservedLen);
+  const blueskyBudget =
+    platform === "bluesky"
+      ? buildBlueskySuffixAndBudget({
+          blogUrl,
+          telegramUrl,
+          tags,
+          isTool,
+        })
+      : null;
+  const maxBodyChars = blueskyBudget
+    ? blueskyBudget.maxHookGraphemes
+    : Math.max(60, cfg.maxTotal - reservedLen);
 
   const prompt = [
     `Write an engaging ${cfg.label} post to attract US & UK readers to click through to our full ${isTool ? "guide" : "news report"}.`,
@@ -1745,6 +1758,16 @@ export async function generateSocialPostText(
 
     if (!hookPart) {
       return cfg.fallback();
+    }
+
+    if (platform === "bluesky") {
+      return assembleBlueskyPost({
+        hook: hookPart,
+        blogUrl,
+        telegramUrl,
+        tags,
+        isTool,
+      });
     }
 
     if (countGraphemes(hookPart) > maxBodyChars) {

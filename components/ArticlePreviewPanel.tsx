@@ -25,7 +25,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { getBlueskyTagsForArticle } from "@/lib/bluesky";
+import { buildFallbackBlueskyText, getBlueskyTagsForArticle } from "@/lib/bluesky";
 import type {
   ArticleRecord,
   QualityCheckStatus,
@@ -187,26 +187,16 @@ export function ArticlePreviewPanel(props: ArticlePreviewPanelProps) {
 }
 
 function buildDefaultBlueskyText(article: ArticleRecord, telegramChannelUrl?: string) {
-  if (article.blueskyPostText) return article.blueskyPostText;
-  const trackedUrl = buildTrackedArticleUrl(article.bloggerUrl, {
-    platform: "bluesky",
+  if (
+    article.blueskyPostText &&
+    Array.from(article.blueskyPostText.trim()).length <= 300
+  ) {
+    return article.blueskyPostText;
+  }
+  return buildFallbackBlueskyText(article, telegramChannelUrl, {
     angle: "breaking-alert",
-    slug: article.seo.urlSlug,
-    category: article.newsCategory ?? article.contentType,
     includeUtm: true,
   });
-  const urlPart = trackedUrl ? `\n\nRead more: ${trackedUrl}` : "";
-  const tgPart = telegramChannelUrl
-    ? `${trackedUrl ? "\n" : "\n\n"}📲 Instant updates: ${telegramChannelUrl}`
-    : "";
-  const tagPart = `\n\n${getBlueskyTagsForArticle(article)}`;
-  const suffix = `${urlPart}${tgPart}${tagPart}`;
-  const maxTitleLen = Math.max(40, 296 - Array.from(suffix).length);
-  const titlePart =
-    Array.from(article.seo.seoTitle).length > maxTitleLen
-      ? Array.from(article.seo.seoTitle).slice(0, maxTitleLen - 1).join("") + "…"
-      : article.seo.seoTitle;
-  return `${titlePart}${suffix}`.trim();
 }
 
 function buildDefaultFacebookText(article: ArticleRecord, telegramChannelUrl?: string) {
@@ -559,8 +549,8 @@ function ArticlePreviewWorkspace({
     const cat = article.newsCategory ?? article.contentType;
     const slug = article.seo.urlSlug;
 
-    setBlueskyText((prev) =>
-      rewriteBlogUrlInSocialText(
+    setBlueskyText((prev) => {
+      const updated = rewriteBlogUrlInSocialText(
         prev,
         rawUrl,
         buildTrackedArticleUrl(rawUrl, {
@@ -570,8 +560,15 @@ function ArticlePreviewWorkspace({
           category: cat,
           includeUtm: nextUtm,
         })
-      )
-    );
+      );
+      if (Array.from(updated.trim()).length <= 300) {
+        return updated;
+      }
+      return buildFallbackBlueskyText(article, telegramChannelUrl, {
+        angle: nextAngle,
+        includeUtm: nextUtm,
+      });
+    });
     setFacebookText((prev) =>
       rewriteBlogUrlInSocialText(
         prev,
@@ -1449,7 +1446,16 @@ function ArticlePreviewWorkspace({
 
                 {includeUtm && (
                   <p className="text-[10px] font-mono text-slate-500 dark:text-slate-400 truncate">
-                    Tracking params: ?utm_source={socialTab}&amp;utm_medium=social&amp;utm_content={socialAngle}
+                    Tracking params:{" "}
+                    {new URL(
+                      buildTrackedArticleUrl("https://quantpost.app", {
+                        platform: socialTab,
+                        angle: socialAngle,
+                        slug: article.seo.urlSlug,
+                        category: article.newsCategory ?? article.contentType,
+                        includeUtm: true,
+                      })
+                    ).search}
                   </p>
                 )}
               </div>

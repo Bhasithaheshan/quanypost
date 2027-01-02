@@ -256,6 +256,96 @@ export function getBlueskyTagsForArticle(article: ArticleRecord): string {
   return "#AITools #AI";
 }
 
+function trimToGraphemeLimit(text: string, maxGraphemes: number): string {
+  if (maxGraphemes <= 0) return "";
+  if (countGraphemes(text) <= maxGraphemes) return text;
+  const chars = Array.from(text);
+  let sliceEnd = Math.min(chars.length, maxGraphemes - 1);
+  while (sliceEnd > 0 && countGraphemes(chars.slice(0, sliceEnd).join("") + "…") > maxGraphemes) {
+    sliceEnd--;
+  }
+  const clipped = chars.slice(0, sliceEnd).join("").trimEnd();
+  // Avoid awkward cut mid-word when there's enough room
+  const lastSpace = clipped.lastIndexOf(" ");
+  const clean = lastSpace > Math.floor(sliceEnd * 0.6) ? clipped.slice(0, lastSpace).trimEnd() : clipped;
+  return clean ? `${clean}…` : chars.slice(0, Math.max(1, maxGraphemes - 1)).join("") + "…";
+}
+
+/**
+ * Computes the available Bluesky suffix and enforces the 300-grapheme hard limit.
+ * Ensures the tracked blog URL stays intact while giving the hook meaningful room.
+ */
+export function buildBlueskySuffixAndBudget(params: {
+  blogUrl?: string;
+  telegramUrl?: string;
+  tags: string;
+  isTool?: boolean;
+  minHookBudget?: number;
+}): { suffix: string; maxHookGraphemes: number } {
+  const { blogUrl = "", telegramUrl = "", tags, isTool = false, minHookBudget = 85 } = params;
+  const primaryTag = tags.trim().split(/\s+/)[0] || "#QuantPost";
+  const urlLabel = isTool ? "Read more" : "Read";
+
+  const candidateSuffixes = [
+    [
+      blogUrl ? `\n\n${urlLabel}: ${blogUrl}` : "",
+      telegramUrl ? `${blogUrl ? "\n" : "\n\n"}📲 Updates: ${telegramUrl}` : "",
+      tags ? `\n\n${tags}` : "",
+    ].join(""),
+    [
+      blogUrl ? `\n\n${urlLabel}: ${blogUrl}` : "",
+      telegramUrl ? `${blogUrl ? "\n" : "\n\n"}📲 ${telegramUrl}` : "",
+      primaryTag ? `\n\n${primaryTag}` : "",
+    ].join(""),
+    [
+      blogUrl ? `\n\n${urlLabel}: ${blogUrl}` : "",
+      tags ? `\n\n${tags}` : "",
+    ].join(""),
+    [
+      blogUrl ? `\n\n${urlLabel}: ${blogUrl}` : "",
+      primaryTag ? `\n\n${primaryTag}` : "",
+    ].join(""),
+    blogUrl ? `\n\n${blogUrl}` : "",
+  ];
+
+  const targetMax = 296;
+  for (const candidate of candidateSuffixes) {
+    const budget = targetMax - countGraphemes(candidate);
+    if (budget >= minHookBudget) {
+      return { suffix: candidate, maxHookGraphemes: budget };
+    }
+  }
+
+  const tightest = candidateSuffixes[candidateSuffixes.length - 1];
+  return {
+    suffix: tightest,
+    maxHookGraphemes: Math.max(20, targetMax - countGraphemes(tightest)),
+  };
+}
+
+export function assembleBlueskyPost(params: {
+  hook: string;
+  blogUrl?: string;
+  telegramUrl?: string;
+  tags: string;
+  isTool?: boolean;
+}): string {
+  const { hook, blogUrl, telegramUrl, tags, isTool } = params;
+  const { suffix, maxHookGraphemes } = buildBlueskySuffixAndBudget({
+    blogUrl,
+    telegramUrl,
+    tags,
+    isTool,
+  });
+  const fittedHook = trimToGraphemeLimit(hook.trim(), maxHookGraphemes);
+  const combined = `${fittedHook}${suffix}`.trim();
+  if (countGraphemes(combined) <= BLUESKY_MAX_GRAPHEMES - 2) {
+    return combined;
+  }
+  const hardBudget = Math.max(12, BLUESKY_MAX_GRAPHEMES - 2 - countGraphemes(suffix));
+  return `${trimToGraphemeLimit(hook.trim(), hardBudget)}${suffix}`.trim();
+}
+
 export function buildFallbackBlueskyText(
   article: ArticleRecord,
   telegramUrl?: string,
@@ -272,28 +362,30 @@ export function buildFallbackBlueskyText(
   });
   const tg = telegramUrl?.trim() || "";
   const tags = getBlueskyTagsForArticle(article);
-  const urlLine = url ? `\n\n${isTool ? "Read more" : "Read story"}: ${url}` : "";
-  const tgLine = tg ? `${url ? "\n" : "\n\n"}📲 Instant updates: ${tg}` : "";
-  const suffix = `${urlLine}${tgLine}\n\n${tags}`;
-  const suffixLen = countGraphemes(suffix);
-
-  const maxHookLen = Math.max(40, BLUESKY_MAX_GRAPHEMES - suffixLen - 4);
   const rawTitle = article.seo.seoTitle.trim();
   const rawMeta = article.seo.metaDescription.trim();
   const anglePrefix = isTool
     ? "⚡"
     : getSocialAngleMeta(options?.angle).fallbackPrefix;
 
-  let hook = `${anglePrefix} ${rawTitle}\n\n${rawMeta}`;
+  const { suffix, maxHookGraphemes } = buildBlueskySuffixAndBudget({
+    blogUrl: url,
+    telegramUrl: tg,
+    tags,
+    isTool,
+  });
 
-  if (countGraphemes(hook) > maxHookLen) {
+  let hook = `${anglePrefix} ${rawTitle}\n\n${rawMeta}`;
+  if (countGraphemes(hook) > maxHookGraphemes) {
     hook = `${anglePrefix} ${rawTitle}`;
   }
-  if (countGraphemes(hook) > maxHookLen) {
-    hook = Array.from(hook).slice(0, maxHookLen - 1).join("") + "…";
-  }
+  hook = trimToGraphemeLimit(hook, maxHookGraphemes);
 
-  return `${hook}${suffix}`.trim();
+  const result = `${hook}${suffix}`.trim();
+  if (countGraphemes(result) > BLUESKY_MAX_GRAPHEMES) {
+    return assembleBlueskyPost({ hook, blogUrl: url, telegramUrl: "", tags, isTool });
+  }
+  return result;
 }
 
 export async function publishPostToBluesky(params: {

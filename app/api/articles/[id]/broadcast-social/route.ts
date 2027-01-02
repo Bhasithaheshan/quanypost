@@ -110,6 +110,13 @@ export async function POST(
       angle,
       includeUtm,
     });
+    if (platform === "bluesky" && countGraphemes(generated) > 300) {
+      const { buildFallbackBlueskyText } = await import("@/lib/bluesky");
+      return buildFallbackBlueskyText(article as ArticleRecord, telegramChannel?.channelUrl, {
+        angle,
+        includeUtm,
+      });
+    }
     if (platform === "mastodon" && Array.from(generated).length > 500) {
       return Array.from(generated).slice(0, 499).join("").trimEnd() + "…";
     }

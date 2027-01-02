@@ -56,7 +56,8 @@ export function getSocialAngleMeta(angle?: SocialPostAngle): SocialAngleMeta {
 
 function buildCompactUtmCampaign(
   slug?: string,
-  category?: ArticleContentType | NewsCategory
+  category?: ArticleContentType | NewsCategory,
+  compact = false
 ): string {
   const prefix =
     category === "financial-news"
@@ -66,6 +67,9 @@ function buildCompactUtmCampaign(
         : category === "ai-tools"
           ? "tool"
           : "ai";
+  if (compact) {
+    return `qp-${prefix}`;
+  }
   const cleanedSlug = (slug || "")
     .toLowerCase()
     .replace(/[^a-z0-9-]+/g, "-")
@@ -74,6 +78,20 @@ function buildCompactUtmCampaign(
     .replace(/-$/g, "");
 
   return cleanedSlug ? `qp-${prefix}-${cleanedSlug}` : `qp-${prefix}`;
+}
+
+function formatUtmContent(angle: SocialPostAngle, compact: boolean): string {
+  if (!compact) return angle;
+  switch (angle) {
+    case "breaking-alert":
+      return "alert";
+    case "key-takeaways":
+      return "takeaways";
+    case "investor-impact":
+      return "impact";
+    case "discussion-hook":
+      return "debate";
+  }
 }
 
 export function buildTrackedArticleUrl(
@@ -92,6 +110,7 @@ export function buildTrackedArticleUrl(
   try {
     const parsed = new URL(trimmed);
     const includeUtm = options?.includeUtm ?? true;
+    const isBlueskyCompact = options?.platform === "bluesky";
 
     parsed.searchParams.delete("utm_source");
     parsed.searchParams.delete("utm_medium");
@@ -103,10 +122,13 @@ export function buildTrackedArticleUrl(
       parsed.searchParams.set("utm_medium", "social");
       parsed.searchParams.set(
         "utm_campaign",
-        buildCompactUtmCampaign(options.slug, options.category)
+        buildCompactUtmCampaign(options.slug, options.category, isBlueskyCompact)
       );
       if (options.angle) {
-        parsed.searchParams.set("utm_content", options.angle);
+        parsed.searchParams.set(
+          "utm_content",
+          formatUtmContent(options.angle, isBlueskyCompact)
+        );
       }
     }
 

@@ -199,7 +199,7 @@ export function evaluateArticleQuality(params: {
   if (cleanedUncertainty.length > 0) {
     for (const item of cleanedUncertainty.slice(0, 3)) {
       const isBenignEditorialNote =
-        /\b(not yet (?:been )?(?:publicly )?(?:detailed|released|announced|disclosed)|remains (?:speculative|undisclosed|unclear)|unreleased|pending official implementation|future outlook|variance in (?:secondary|analyst|market)|some sources emphasize|while others focus|differing (?:analyst|source|market) (?:views|emphasis|interpretations|attribution)|mixed attribution)\b/i.test(
+        /\b(not yet (?:been )?(?:publicly )?(?:detailed|released|announced|disclosed)|remains (?:speculative|undisclosed|unclear|proprietary)|unreleased|proprietary|pending official implementation|future outlook|variance in (?:secondary|analyst|market)|some sources emphasize|while others focus|differing (?:analyst|source|market) (?:views|emphasis|interpretations|attribution)|mixed attribution)\b/i.test(
           item
         ) &&
         !/\b(false|fabricated|hoax|contradict(?:ory|ing)? (?:primary )?(?:figure|number|date|statistic)|unconfirmed rumor)\b/i.test(
