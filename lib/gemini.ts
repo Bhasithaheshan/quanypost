@@ -1,5 +1,13 @@
 import { GoogleGenAI, Type } from "@google/genai";
-import type { ArticleSEO, GroundingSource, NewsCategory } from "./types";
+import type {
+  AppliedInternalLink,
+  ArticleRecord,
+  ArticleSEO,
+  GroundingSource,
+  NewsCategory,
+  SocialPlatform,
+  SocialPostAngle,
+} from "./types";
 import {
   normalizeBloggerLabels,
   resolveBloggerLabelRequirements,
@@ -18,9 +26,11 @@ import {
 import { buildFallbackFacebookText } from "./facebook";
 import { buildFallbackMastodonText } from "./mastodon";
 import { buildFallbackTelegramText } from "./telegram";
-import type { ArticleRecord } from "./types";
 import { decryptSecret } from "./crypto";
 import { getTelegramChannel, listStoredGeminiKeys } from "./storage";
+import { buildTrackedArticleUrl, getSocialAngleMeta } from "./utm";
+
+export type { SocialPlatform, SocialPostAngle };
 
 type GeminiCapability = "search" | "text" | "image";
 
@@ -1340,6 +1350,7 @@ export async function generateNewsArticleAndSeo(params: {
   additionalInstructions: string;
   researchBrief: string;
   sources: GroundingSource[];
+  availableInternalLinks?: AppliedInternalLink[];
 }): Promise<GeneratedArticleData> {
   const {
     headline,
@@ -1349,6 +1360,7 @@ export async function generateNewsArticleAndSeo(params: {
     additionalInstructions,
     researchBrief,
     sources,
+    availableInternalLinks = [],
   } = params;
 
   const editorialCfg = getNewsEditorialConfig(newsCategory, newsSubcategory);
@@ -1362,6 +1374,16 @@ export async function generateNewsArticleAndSeo(params: {
     sources.length > 0
       ? sources.map((s, i) => `${i + 1}. ${s.title}: ${s.url}`).join("\n")
       : "Cite only verified organization names without inventing URLs.";
+
+  const internalLinkBlock =
+    availableInternalLinks.length > 0
+      ? [
+          "",
+          "AVAILABLE QUANT POST ARTICLES FOR CONTEXTUAL INTERNAL LINKING (USE ONLY EXACT URLs WHEN NATURALLY RELEVANT):",
+          ...availableInternalLinks.map((l, i) => `${i + 1}. ${l.title}: ${l.url}`),
+          '- Where naturally relevant inside body paragraphs, weave 1 to 2 contextual <a href="..."> links to these existing Quant Post articles (NEVER invent any other Quant Post URLs).',
+        ].join("\n")
+      : "";
 
   const systemInstruction = [
     editorialCfg.systemPersona,
@@ -1396,6 +1418,7 @@ export async function generateNewsArticleAndSeo(params: {
     "",
     "--- VERIFIED SOURCES (USE ONLY THESE EXACT URLs) ---",
     sourceList,
+    internalLinkBlock,
     "",
     "CATEGORY-SPECIFIC EDITORIAL RULES:",
     ...editorialCfg.categoryRules,
@@ -1568,18 +1591,29 @@ export async function generateNewsArticleAndSeo(params: {
   };
 }
 
-export type SocialPlatform = "bluesky" | "mastodon" | "facebook" | "telegram";
-
 /**
  * Crafts a high-converting social post tailored for US & UK readers:
- * scroll-stopping hook + short teaser excerpt + exact blog URL + hashtags.
+ * scroll-stopping hook + short teaser excerpt + UTM-tracked blog URL + hashtags.
  */
 export async function generateSocialPostText(
   article: ArticleRecord,
-  platform: SocialPlatform
+  platform: SocialPlatform,
+  options?: {
+    angle?: SocialPostAngle;
+    includeUtm?: boolean;
+  }
 ): Promise<string> {
-  const blogUrl = article.bloggerUrl?.trim() || "";
+  const angle = options?.angle ?? "breaking-alert";
+  const includeUtm = options?.includeUtm ?? true;
+  const angleMeta = getSocialAngleMeta(angle);
   const category = article.newsCategory ?? article.contentType;
+  const blogUrl = buildTrackedArticleUrl(article.bloggerUrl, {
+    platform,
+    angle,
+    slug: article.seo.urlSlug,
+    category,
+    includeUtm,
+  });
   const isTool = category === "ai-tools";
   const articleTypeLabel =
     category === "financial-news"
@@ -1621,7 +1655,8 @@ export async function generateSocialPostText(
           : "",
       ].join(""),
       styleRule: "Output ONLY the hook + 1-2 short teaser sentences",
-      fallback: () => buildFallbackBlueskyText(article, telegramUrl),
+      fallback: () =>
+        buildFallbackBlueskyText(article, telegramUrl, { angle, includeUtm }),
     },
     mastodon: {
       label: "Mastodon",
@@ -1633,7 +1668,8 @@ export async function generateSocialPostText(
           : "",
       ].join(""),
       styleRule: "Output ONLY the hook + 2 punchy, informative sentences with concrete insight",
-      fallback: () => buildFallbackMastodonText(article, telegramUrl),
+      fallback: () =>
+        buildFallbackMastodonText(article, telegramUrl, { angle, includeUtm }),
     },
     facebook: {
       label: "Facebook Page",
@@ -1648,7 +1684,8 @@ export async function generateSocialPostText(
       ].join(""),
       styleRule:
         "Output ONLY a crisp 1-line hook followed by a short 2-3 sentence editorial summary designed to spark conversation and clicks",
-      fallback: () => buildFallbackFacebookText(article, telegramUrl),
+      fallback: () =>
+        buildFallbackFacebookText(article, telegramUrl, { angle, includeUtm }),
     },
     telegram: {
       label: "Telegram Channel",
@@ -1658,7 +1695,7 @@ export async function generateSocialPostText(
         : "",
       styleRule:
         "Output ONLY a punchy headline hook followed by 2-3 concise bullet-style or editorial takeaway sentences for Telegram subscribers",
-      fallback: () => buildFallbackTelegramText(article),
+      fallback: () => buildFallbackTelegramText(article, { angle, includeUtm }),
     },
   };
 
@@ -1670,6 +1707,7 @@ export async function generateSocialPostText(
   const prompt = [
     `Write an engaging ${cfg.label} post to attract US & UK readers to click through to our full ${isTool ? "guide" : "news report"}.`,
     `Article Type: ${articleTypeLabel}`,
+    angleMeta.promptDirective,
     `Title: ${article.seo.seoTitle}`,
     `Summary: ${article.seo.metaDescription}`,
     `Excerpt: ${bodyExcerpt}`,
@@ -1677,7 +1715,7 @@ export async function generateSocialPostText(
     "STRICT REQUIREMENTS:",
     `- ${cfg.styleRule} (DO NOT include any URL or hashtags — I will append the URL and hashtags myself).`,
     `- Keep your output strictly under ${maxBodyChars} characters so the final post fits ${cfg.label}'s limit.`,
-    "- Start with a sharp, curiosity-driven US/UK editorial hook (bold insight, key takeaway, or clear value proposition — NO spammy clickbait, NO 'In today's fast-paced world').",
+    "- Start with a sharp, curiosity-driven US/UK editorial hook matching the chosen Angle (NO spammy clickbait, NO 'In today's fast-paced world').",
     "- Leave the reader wanting the full breakdown on our site.",
   ].join("\n");
 

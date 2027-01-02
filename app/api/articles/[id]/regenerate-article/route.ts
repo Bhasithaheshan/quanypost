@@ -11,6 +11,10 @@ import {
   ensureYouTubeSectionInBody,
 } from "@/lib/html-builder";
 import {
+  applySmartInternalLinksHtml,
+  getPublishedInternalLinkCandidates,
+} from "@/lib/internal-linking";
+import {
   ensureFinancialDisclaimerHtml,
   ensureSourcesSectionHtml,
   evaluateArticleQuality,
@@ -64,21 +68,32 @@ export async function POST(request: NextRequest, { params }: ParamsContext) {
   const labelReqs = resolveBloggerLabelRequirements(existing);
 
   try {
-    const research = existing.researchSummary
-      ? {
-          researchBrief: existing.researchSummary,
-          sources: existing.sources,
-        }
-      : isNews
-        ? await researchAINews({
-            headline: existing.toolName,
-            newsCategory: resolvedCategory,
-            newsSubcategory: existing.newsSubcategory,
-            sourceUrl: existing.sourceUrl,
-            newsDate: existing.newsDate,
-            additionalInstructions: instructions,
+    const [research, internalLinkCandidates] = await Promise.all([
+      existing.researchSummary
+        ? Promise.resolve({
+            researchBrief: existing.researchSummary,
+            sources: existing.sources,
           })
-        : await researchAITool(existing.toolName, instructions);
+        : isNews
+          ? researchAINews({
+              headline: existing.toolName,
+              newsCategory: resolvedCategory,
+              newsSubcategory: existing.newsSubcategory,
+              sourceUrl: existing.sourceUrl,
+              newsDate: existing.newsDate,
+              additionalInstructions: instructions,
+            })
+          : researchAITool(existing.toolName, instructions),
+      getPublishedInternalLinkCandidates({
+        headline: existing.seo.seoTitle || existing.toolName,
+        category: resolvedCategory ?? existing.contentType,
+        labels: existing.seo.labels,
+        keywords: [existing.seo.primaryKeyword, ...existing.seo.secondaryKeywords],
+        excludeId: existing.id,
+        excludeUrl: existing.bloggerUrl,
+        maxCandidates: 5,
+      }).catch(() => []),
+    ]);
 
     const generated = isNews
       ? await generateNewsArticleAndSeo({
@@ -89,6 +104,7 @@ export async function POST(request: NextRequest, { params }: ParamsContext) {
           additionalInstructions: instructions,
           researchBrief: research.researchBrief,
           sources: research.sources,
+          availableInternalLinks: internalLinkCandidates,
         })
       : await generateArticleAndSeo({
           toolName: existing.toolName,
@@ -116,10 +132,12 @@ export async function POST(request: NextRequest, { params }: ParamsContext) {
       bodyWithVideo,
       resolvedCategory ?? existing.contentType
     );
-    const cleanBodyHtml = ensureSourcesSectionHtml(
+    const bodyWithSources = ensureSourcesSectionHtml(
       bodyWithDisclaimer,
       research.sources
     );
+    const { bodyHtml: cleanBodyHtml, appliedLinks: appliedInternalLinks } =
+      applySmartInternalLinksHtml(bodyWithSources, internalLinkCandidates);
 
     const bloggerHtml = buildBloggerArticleHtml({
       bodyHtml: cleanBodyHtml,
@@ -159,6 +177,7 @@ export async function POST(request: NextRequest, { params }: ParamsContext) {
       bodyHtml: cleanBodyHtml,
       bloggerHtml,
       sources: research.sources,
+      appliedInternalLinks,
       researchSummary: research.researchBrief,
       status: nextStatus,
       qualityReview,

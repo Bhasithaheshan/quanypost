@@ -185,7 +185,8 @@ export interface ExistingBloggerPostSummary {
  * never suggests stories that were already published (including AlphaPost.io posts).
  */
 export async function listRecentBloggerPosts(
-  maxResults = 40
+  maxResults = 40,
+  statuses: Array<"live" | "draft" | "scheduled"> = ["live", "draft", "scheduled"]
 ): Promise<ExistingBloggerPostSummary[]> {
   try {
     const { blogger, blogId } = await getAuthenticatedBloggerClient();
@@ -194,7 +195,7 @@ export async function listRecentBloggerPosts(
       maxResults,
       fetchBodies: false,
       fetchImages: false,
-      status: ["live", "draft", "scheduled"],
+      status: statuses,
     });
     return (res.data.items ?? []).map((item) => ({
       id: item.id ?? "",

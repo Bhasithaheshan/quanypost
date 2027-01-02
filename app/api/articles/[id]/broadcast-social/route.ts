@@ -14,6 +14,7 @@ import {
 } from "@/lib/storage";
 import { publishPostToTelegramChannel } from "@/lib/telegram";
 import type { ArticleRecord } from "@/lib/types";
+import { buildTrackedArticleUrl, rewriteBlogUrlInSocialText } from "@/lib/utm";
 import { broadcastSocialSchema } from "@/lib/validation";
 
 export const maxDuration = 60;
@@ -58,6 +59,8 @@ export async function POST(
 
   const uniquePlatforms = Array.from(new Set(parsed.data.platforms));
   const customTexts = parsed.data.texts;
+  const angle = parsed.data.angle;
+  const includeUtm = parsed.data.includeUtm ?? true;
 
   const [blueskyAccount, facebookPage, mastodonAccount, telegramChannel] =
     await Promise.all([
@@ -68,6 +71,8 @@ export async function POST(
     ]);
 
   const blogUrl = article.bloggerUrl?.trim() || "";
+  const category = article.newsCategory ?? article.contentType;
+  const articleSlug = article.seo.urlSlug;
 
   async function resolveCaption(
     platform: PlatformKey,
@@ -79,15 +84,32 @@ export async function POST(
       return true;
     };
 
+    const normalizeUrlInCandidate = (candidate: string) => {
+      if (!blogUrl) return candidate;
+      const targetUrl = buildTrackedArticleUrl(blogUrl, {
+        platform,
+        angle,
+        slug: articleSlug,
+        category,
+        includeUtm,
+      });
+      return rewriteBlogUrlInSocialText(candidate, blogUrl, targetUrl);
+    };
+
     const custom = customTexts?.[platform]?.trim();
-    if (custom && (!blogUrl || custom.includes(blogUrl)) && fitsPlatformLimit(custom)) {
-      return custom;
+    if (custom && (!blogUrl || custom.includes(blogUrl))) {
+      const normalized = normalizeUrlInCandidate(custom);
+      if (fitsPlatformLimit(normalized)) return normalized;
     }
-    if (savedText && (!blogUrl || savedText.includes(blogUrl)) && fitsPlatformLimit(savedText)) {
-      return savedText;
+    if (savedText && (!blogUrl || savedText.includes(blogUrl))) {
+      const normalized = normalizeUrlInCandidate(savedText);
+      if (fitsPlatformLimit(normalized)) return normalized;
     }
 
-    const generated = await generateSocialPostText(article as ArticleRecord, platform);
+    const generated = await generateSocialPostText(article as ArticleRecord, platform, {
+      angle,
+      includeUtm,
+    });
     if (platform === "mastodon" && Array.from(generated).length > 500) {
       return Array.from(generated).slice(0, 499).join("").trimEnd() + "…";
     }
@@ -133,11 +155,18 @@ export async function POST(
           return { platform, ok: false, error: "Facebook Page is not connected." };
         }
         const text = await resolveCaption("facebook", article.facebookPostText);
+        const trackedLinkUrl = buildTrackedArticleUrl(article.bloggerUrl, {
+          platform: "facebook",
+          angle,
+          slug: article.seo.urlSlug,
+          category,
+          includeUtm,
+        });
         const res = await publishPostToFacebookPage({
           page: facebookPage,
           text,
           imageUrl: article.featuredImageUrl,
-          linkUrl: article.bloggerUrl,
+          linkUrl: trackedLinkUrl || article.bloggerUrl,
         });
         return {
           platform,
@@ -181,11 +210,18 @@ export async function POST(
         return { platform, ok: false, error: "Telegram channel is not connected." };
       }
       const text = await resolveCaption("telegram", article.telegramPostText);
+      const trackedTelegramUrl = buildTrackedArticleUrl(article.bloggerUrl, {
+        platform: "telegram",
+        angle,
+        slug: article.seo.urlSlug,
+        category,
+        includeUtm,
+      });
       const res = await publishPostToTelegramChannel({
         channel: telegramChannel,
         text,
         imageUrl: article.featuredImageUrl,
-        linkUrl: article.bloggerUrl,
+        linkUrl: trackedTelegramUrl || article.bloggerUrl,
       });
       return {
         platform,

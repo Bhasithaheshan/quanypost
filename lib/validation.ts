@@ -303,8 +303,17 @@ export const postTelegramSchema = z.object({
     .max(1024, "Telegram photo caption must be 1,024 characters or fewer."),
 });
 
+export const socialPostAngleSchema = z.enum([
+  "breaking-alert",
+  "key-takeaways",
+  "investor-impact",
+  "discussion-hook",
+]);
+
 export const socialDraftSchema = z.object({
   platform: z.enum(["bluesky", "mastodon", "facebook", "telegram"]),
+  angle: socialPostAngleSchema.optional().default("breaking-alert"),
+  includeUtm: z.boolean().optional().default(true),
 });
 
 export const broadcastSocialSchema = z.object({
@@ -312,6 +321,8 @@ export const broadcastSocialSchema = z.object({
     .array(z.enum(["bluesky", "facebook", "mastodon", "telegram"]))
     .min(1, "Select at least one social platform.")
     .max(4),
+  angle: socialPostAngleSchema.optional(),
+  includeUtm: z.boolean().optional().default(true),
   texts: z
     .object({
       bluesky: z.string().trim().max(1000).optional(),

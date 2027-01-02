@@ -1,5 +1,6 @@
 import { decryptSecret } from "./crypto";
-import type { ArticleRecord, BlueskyAccountStored } from "./types";
+import type { ArticleRecord, BlueskyAccountStored, SocialPostAngle } from "./types";
+import { buildTrackedArticleUrl, getSocialAngleMeta } from "./utm";
 
 const DEFAULT_PDS_URL = "https://bsky.social";
 const BLUESKY_MAX_GRAPHEMES = 300;
@@ -257,12 +258,19 @@ export function getBlueskyTagsForArticle(article: ArticleRecord): string {
 
 export function buildFallbackBlueskyText(
   article: ArticleRecord,
-  telegramUrl?: string
+  telegramUrl?: string,
+  options?: { angle?: SocialPostAngle; includeUtm?: boolean }
 ): string {
-  const url = article.bloggerUrl?.trim() || "";
-  const tg = telegramUrl?.trim() || "";
   const category = article.newsCategory ?? article.contentType;
   const isTool = !category || category === "ai-tools";
+  const url = buildTrackedArticleUrl(article.bloggerUrl, {
+    platform: "bluesky",
+    angle: options?.angle,
+    slug: article.seo.urlSlug,
+    category,
+    includeUtm: options?.includeUtm ?? true,
+  });
+  const tg = telegramUrl?.trim() || "";
   const tags = getBlueskyTagsForArticle(article);
   const urlLine = url ? `\n\n${isTool ? "Read more" : "Read story"}: ${url}` : "";
   const tgLine = tg ? `${url ? "\n" : "\n\n"}📲 Instant updates: ${tg}` : "";
@@ -272,13 +280,14 @@ export function buildFallbackBlueskyText(
   const maxHookLen = Math.max(40, BLUESKY_MAX_GRAPHEMES - suffixLen - 4);
   const rawTitle = article.seo.seoTitle.trim();
   const rawMeta = article.seo.metaDescription.trim();
+  const anglePrefix = isTool
+    ? "⚡"
+    : getSocialAngleMeta(options?.angle).fallbackPrefix;
 
-  let hook = isTool
-    ? `⚡ ${rawTitle}\n\n${rawMeta}`
-    : `🚨 ${rawTitle}\n\n${rawMeta}`;
+  let hook = `${anglePrefix} ${rawTitle}\n\n${rawMeta}`;
 
   if (countGraphemes(hook) > maxHookLen) {
-    hook = `${isTool ? "⚡" : "🚨"} ${rawTitle}`;
+    hook = `${anglePrefix} ${rawTitle}`;
   }
   if (countGraphemes(hook) > maxHookLen) {
     hook = Array.from(hook).slice(0, maxHookLen - 1).join("") + "…";

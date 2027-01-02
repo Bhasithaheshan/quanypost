@@ -12,6 +12,7 @@ import {
   type GenerationStageId,
   type MastodonAccountPublic,
   type NewsCategory,
+  type SocialPostAngle,
   type StreamProgressEvent,
   type StudioView,
   type SystemStatus,
@@ -426,18 +427,40 @@ export function DashboardClient({
 
   async function handleGenerateSocialDraft(
     id: string,
-    platform: "bluesky" | "mastodon" | "facebook" | "telegram"
+    platform: "bluesky" | "mastodon" | "facebook" | "telegram",
+    angle?: SocialPostAngle,
+    includeUtm = true
   ): Promise<string> {
     const res = await fetch(`/api/articles/${id}/social-draft`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ platform }),
+      body: JSON.stringify({ platform, angle, includeUtm }),
     });
     const data = (await res.json()) as { text?: string; error?: string };
     if (!res.ok || !data.text) {
       throw new Error(data.error ?? `Failed to generate ${platform} hook.`);
     }
     return data.text;
+  }
+
+  async function handleRefreshInternalLinks(id: string): Promise<{
+    addedCount: number;
+  }> {
+    const res = await fetch(`/api/articles/${id}/internal-links`, {
+      method: "POST",
+    });
+    const data = (await res.json()) as {
+      article?: ArticleRecord;
+      addedCount?: number;
+      error?: string;
+    };
+    if (!res.ok || !data.article) {
+      throw new Error(
+        data.error ?? "Failed to scan and insert internal links."
+      );
+    }
+    upsertArticle(data.article);
+    return { addedCount: data.addedCount ?? 0 };
   }
 
   async function handlePostToMastodon(id: string, text: string) {
@@ -481,7 +504,14 @@ export function DashboardClient({
 
   async function handleBroadcastSocial(
     id: string,
-    platforms: Array<"bluesky" | "facebook" | "mastodon" | "telegram">
+    platforms: Array<"bluesky" | "facebook" | "mastodon" | "telegram">,
+    options?: {
+      angle?: SocialPostAngle;
+      includeUtm?: boolean;
+      texts?: Partial<
+        Record<"bluesky" | "facebook" | "mastodon" | "telegram", string>
+      >;
+    }
   ): Promise<
     Array<{
       platform: "bluesky" | "facebook" | "mastodon" | "telegram";
@@ -493,7 +523,12 @@ export function DashboardClient({
     const res = await fetch(`/api/articles/${id}/broadcast-social`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ platforms }),
+      body: JSON.stringify({
+        platforms,
+        angle: options?.angle,
+        includeUtm: options?.includeUtm ?? true,
+        texts: options?.texts,
+      }),
     });
     const data = (await res.json()) as {
       article?: ArticleRecord;
@@ -734,6 +769,7 @@ export function DashboardClient({
                     onGenerateBlueskyDraft={handleGenerateBlueskyDraft}
                     onPostToBluesky={handlePostToBluesky}
                     onGenerateSocialDraft={handleGenerateSocialDraft}
+                    onRefreshInternalLinks={handleRefreshInternalLinks}
                     onPostToMastodon={handlePostToMastodon}
                     onPostToFacebook={handlePostToFacebook}
                     onPostToTelegram={handlePostToTelegram}

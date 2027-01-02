@@ -10,6 +10,10 @@ import {
   buildBloggerArticleHtml,
   ensureYouTubeSectionInBody,
 } from "@/lib/html-builder";
+import {
+  applySmartInternalLinksHtml,
+  getPublishedInternalLinkCandidates,
+} from "@/lib/internal-linking";
 import { findDuplicateArticles, saveArticle } from "@/lib/storage";
 import type { ArticleRecord, StreamProgressEvent } from "@/lib/types";
 import { generateArticleSchema, normalizeBloggerLabels } from "@/lib/validation";
@@ -168,11 +172,21 @@ export async function POST(request: NextRequest) {
           stage: "preparing_html",
           message: "Embedding your YouTube video and building responsive Blogger HTML...",
         });
-        const cleanBodyHtml = ensureYouTubeSectionInBody(
+        const bodyWithVideo = ensureYouTubeSectionInBody(
           generated.bodyHtml,
           toolName,
           videoId
         );
+        const internalLinkCandidates = await getPublishedInternalLinkCandidates({
+          headline: normalizedSeo.seoTitle || toolName,
+          category: "ai-tools",
+          labels: normalizedSeo.labels,
+          keywords: [normalizedSeo.primaryKeyword, ...normalizedSeo.secondaryKeywords],
+          excludeId: id,
+          maxCandidates: 4,
+        }).catch(() => []);
+        const { bodyHtml: cleanBodyHtml, appliedLinks: appliedInternalLinks } =
+          applySmartInternalLinksHtml(bodyWithVideo, internalLinkCandidates);
         const bloggerHtml = buildBloggerArticleHtml({
           bodyHtml: cleanBodyHtml,
           toolName,
@@ -195,6 +209,7 @@ export async function POST(request: NextRequest) {
           bodyHtml: cleanBodyHtml,
           bloggerHtml,
           sources: research.sources,
+          appliedInternalLinks,
           researchSummary: research.researchBrief,
           status: featuredImageUrl ? "ready" : "draft",
           errorMessage: imageWarning,

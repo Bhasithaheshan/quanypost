@@ -107,6 +107,20 @@ export interface GroundingSource {
   url: string;
 }
 
+export type SocialPlatform = "bluesky" | "mastodon" | "facebook" | "telegram";
+
+export type SocialPostAngle =
+  | "breaking-alert"
+  | "key-takeaways"
+  | "investor-impact"
+  | "discussion-hook";
+
+export interface AppliedInternalLink {
+  title: string;
+  url: string;
+  labels?: string[];
+}
+
 export interface InternalLinkSuggestion {
   anchorText: string;
   suggestedTopic: string;
@@ -144,6 +158,7 @@ export interface ArticleRecord {
   /** Complete responsive Blogger-ready HTML including featured image & optional YouTube video */
   bloggerHtml: string;
   sources: GroundingSource[];
+  appliedInternalLinks?: AppliedInternalLink[];
   researchSummary: string;
   status: ArticleStatus;
   bloggerPostId?: string;

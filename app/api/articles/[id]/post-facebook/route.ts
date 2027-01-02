@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { isCurrentRequestAuthenticated } from "@/lib/auth";
 import { publishPostToFacebookPage } from "@/lib/facebook";
 import { getArticle, getFacebookPage, saveArticle } from "@/lib/storage";
+import { buildTrackedArticleUrl } from "@/lib/utm";
 import { postFacebookSchema } from "@/lib/validation";
 
 export const maxDuration = 30;
@@ -44,11 +45,17 @@ export async function POST(
   }
 
   try {
+    const trackedLinkUrl = buildTrackedArticleUrl(article.bloggerUrl, {
+      platform: "facebook",
+      slug: article.seo.urlSlug,
+      category: article.newsCategory ?? article.contentType,
+      includeUtm: true,
+    });
     const result = await publishPostToFacebookPage({
       page,
       text: parsed.data.text,
       imageUrl: article.featuredImageUrl,
-      linkUrl: article.bloggerUrl,
+      linkUrl: trackedLinkUrl || article.bloggerUrl,
     });
 
     const now = new Date().toISOString();

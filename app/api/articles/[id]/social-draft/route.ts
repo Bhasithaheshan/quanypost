@@ -35,6 +35,14 @@ export async function POST(
     );
   }
 
-  const text = await generateSocialPostText(article, parsed.data.platform);
-  return NextResponse.json({ text, platform: parsed.data.platform });
+  const text = await generateSocialPostText(article, parsed.data.platform, {
+    angle: parsed.data.angle,
+    includeUtm: parsed.data.includeUtm,
+  });
+  return NextResponse.json({
+    text,
+    platform: parsed.data.platform,
+    angle: parsed.data.angle,
+    includeUtm: parsed.data.includeUtm,
+  });
 }

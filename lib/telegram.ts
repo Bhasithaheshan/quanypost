@@ -1,6 +1,7 @@
 import { decryptSecret } from "./crypto";
 import { getBlueskyTagsForArticle } from "./bluesky";
-import type { ArticleRecord, TelegramChannelStored } from "./types";
+import type { ArticleRecord, SocialPostAngle, TelegramChannelStored } from "./types";
+import { buildTrackedArticleUrl, getSocialAngleMeta } from "./utm";
 
 const TELEGRAM_API_BASE = "https://api.telegram.org";
 const TELEGRAM_CAPTION_MAX = 1024;
@@ -127,16 +128,28 @@ function getCloudinaryOptimizedImageUrl(rawUrl: string): string {
   return rawUrl;
 }
 
-export function buildFallbackTelegramText(article: ArticleRecord): string {
-  const url = article.bloggerUrl?.trim() || "";
+export function buildFallbackTelegramText(
+  article: ArticleRecord,
+  options?: { angle?: SocialPostAngle; includeUtm?: boolean }
+): string {
   const category = article.newsCategory ?? article.contentType;
   const isTool = !category || category === "ai-tools";
+  const url = buildTrackedArticleUrl(article.bloggerUrl, {
+    platform: "telegram",
+    angle: options?.angle,
+    slug: article.seo.urlSlug,
+    category,
+    includeUtm: options?.includeUtm ?? true,
+  });
   const tags = getBlueskyTagsForArticle(article);
   const rawTitle = article.seo.seoTitle.trim();
   const rawMeta = article.seo.metaDescription.trim();
+  const anglePrefix = isTool
+    ? "⚡"
+    : getSocialAngleMeta(options?.angle).fallbackPrefix;
 
   const parts = [
-    `${isTool ? "⚡" : "🚨"} ${rawTitle}`,
+    `${anglePrefix} ${rawTitle}`,
     rawMeta,
     url
       ? `${isTool ? "Read the full guide & tutorial" : "Read the full report on Quant Post"}:\n${url}`

@@ -13,6 +13,7 @@ import {
   Eye,
   FileText,
   Image as ImageIcon,
+  Link2,
   Loader2,
   RefreshCw,
   Save,
@@ -25,7 +26,16 @@ import {
   X,
 } from "lucide-react";
 import { getBlueskyTagsForArticle } from "@/lib/bluesky";
-import type { ArticleRecord, QualityCheckStatus } from "@/lib/types";
+import type {
+  ArticleRecord,
+  QualityCheckStatus,
+  SocialPostAngle,
+} from "@/lib/types";
+import {
+  SOCIAL_POST_ANGLES,
+  buildTrackedArticleUrl,
+  rewriteBlogUrlInSocialText,
+} from "@/lib/utm";
 import { resolveBloggerLabelRequirements } from "@/lib/validation";
 import { BlueskyButterflyIcon } from "./AccountsPanel";
 
@@ -69,14 +79,22 @@ interface ArticlePreviewPanelProps {
   onPostToBluesky: (id: string, text: string) => Promise<void>;
   onGenerateSocialDraft: (
     id: string,
-    platform: "bluesky" | "mastodon" | "facebook" | "telegram"
+    platform: "bluesky" | "mastodon" | "facebook" | "telegram",
+    angle?: SocialPostAngle,
+    includeUtm?: boolean
   ) => Promise<string>;
+  onRefreshInternalLinks: (id: string) => Promise<{ addedCount: number }>;
   onPostToMastodon: (id: string, text: string) => Promise<void>;
   onPostToFacebook: (id: string, text: string) => Promise<void>;
   onPostToTelegram: (id: string, text?: string) => Promise<void>;
   onBroadcastSocial: (
     id: string,
-    platforms: SocialPlatformTab[]
+    platforms: SocialPlatformTab[],
+    options?: {
+      angle?: SocialPostAngle;
+      includeUtm?: boolean;
+      texts?: Partial<Record<SocialPlatformTab, string>>;
+    }
   ) => Promise<
     Array<{
       platform: SocialPlatformTab;
@@ -95,6 +113,7 @@ type BusyAction =
   | "regen-image"
   | "upload-image"
   | "save-edit"
+  | "refresh-links"
   | "publish"
   | "draft"
   | "bsky-draft"
@@ -169,9 +188,16 @@ export function ArticlePreviewPanel(props: ArticlePreviewPanelProps) {
 
 function buildDefaultBlueskyText(article: ArticleRecord, telegramChannelUrl?: string) {
   if (article.blueskyPostText) return article.blueskyPostText;
-  const urlPart = article.bloggerUrl ? `\n\nRead more: ${article.bloggerUrl}` : "";
+  const trackedUrl = buildTrackedArticleUrl(article.bloggerUrl, {
+    platform: "bluesky",
+    angle: "breaking-alert",
+    slug: article.seo.urlSlug,
+    category: article.newsCategory ?? article.contentType,
+    includeUtm: true,
+  });
+  const urlPart = trackedUrl ? `\n\nRead more: ${trackedUrl}` : "";
   const tgPart = telegramChannelUrl
-    ? `${article.bloggerUrl ? "\n" : "\n\n"}📲 Instant updates: ${telegramChannelUrl}`
+    ? `${trackedUrl ? "\n" : "\n\n"}📲 Instant updates: ${telegramChannelUrl}`
     : "";
   const tagPart = `\n\n${getBlueskyTagsForArticle(article)}`;
   const suffix = `${urlPart}${tgPart}${tagPart}`;
@@ -185,8 +211,15 @@ function buildDefaultBlueskyText(article: ArticleRecord, telegramChannelUrl?: st
 
 function buildDefaultFacebookText(article: ArticleRecord, telegramChannelUrl?: string) {
   if (article.facebookPostText) return article.facebookPostText;
-  const urlPart = article.bloggerUrl
-    ? `\n\nRead the full story on Quant Post:\n${article.bloggerUrl}`
+  const trackedUrl = buildTrackedArticleUrl(article.bloggerUrl, {
+    platform: "facebook",
+    angle: "breaking-alert",
+    slug: article.seo.urlSlug,
+    category: article.newsCategory ?? article.contentType,
+    includeUtm: true,
+  });
+  const urlPart = trackedUrl
+    ? `\n\nRead the full story on Quant Post:\n${trackedUrl}`
     : "";
   const tgPart = telegramChannelUrl
     ? `\n\n📲 Want breaking updates the moment they drop? Join our Telegram channel:\n${telegramChannelUrl}`
@@ -197,7 +230,14 @@ function buildDefaultFacebookText(article: ArticleRecord, telegramChannelUrl?: s
 
 function buildDefaultMastodonText(article: ArticleRecord, telegramChannelUrl?: string) {
   if (article.mastodonPostText) return article.mastodonPostText;
-  const urlPart = article.bloggerUrl ? `\n\nRead more:\n${article.bloggerUrl}` : "";
+  const trackedUrl = buildTrackedArticleUrl(article.bloggerUrl, {
+    platform: "mastodon",
+    angle: "breaking-alert",
+    slug: article.seo.urlSlug,
+    category: article.newsCategory ?? article.contentType,
+    includeUtm: true,
+  });
+  const urlPart = trackedUrl ? `\n\nRead more:\n${trackedUrl}` : "";
   const tgPart = telegramChannelUrl
     ? `\n\n⚡ Want breaking updates faster? Join our Telegram channel: ${telegramChannelUrl}`
     : "";
@@ -216,8 +256,15 @@ function buildDefaultMastodonText(article: ArticleRecord, telegramChannelUrl?: s
 
 function buildDefaultTelegramText(article: ArticleRecord) {
   if (article.telegramPostText) return article.telegramPostText;
-  const urlPart = article.bloggerUrl
-    ? `\n\nRead the full guide & report on Quant Post:\n${article.bloggerUrl}`
+  const trackedUrl = buildTrackedArticleUrl(article.bloggerUrl, {
+    platform: "telegram",
+    angle: "breaking-alert",
+    slug: article.seo.urlSlug,
+    category: article.newsCategory ?? article.contentType,
+    includeUtm: true,
+  });
+  const urlPart = trackedUrl
+    ? `\n\nRead the full guide & report on Quant Post:\n${trackedUrl}`
     : "";
   const tagPart = `\n\n${getBlueskyTagsForArticle(article)}`;
   return `${article.seo.seoTitle}\n\n${article.seo.metaDescription}${urlPart}${tagPart}`.slice(
@@ -247,6 +294,7 @@ function ArticlePreviewWorkspace({
   onPublishToBlogger,
   onPostToBluesky,
   onGenerateSocialDraft,
+  onRefreshInternalLinks,
   onPostToMastodon,
   onPostToFacebook,
   onPostToTelegram,
@@ -268,6 +316,8 @@ function ArticlePreviewWorkspace({
 }) {
   const [activeTab, setActiveTab] = useState<PreviewTab>("preview");
   const [socialTab, setSocialTab] = useState<SocialPlatformTab>("bluesky");
+  const [socialAngle, setSocialAngle] = useState<SocialPostAngle>("breaking-alert");
+  const [includeUtm, setIncludeUtm] = useState(true);
   const [sharePlatforms, setSharePlatforms] = useState<{
     bluesky: boolean;
     facebook: boolean;
@@ -444,7 +494,10 @@ function ArticlePreviewWorkspace({
           };
 
           try {
-            const results = await onBroadcastSocial(article.id, targetPlatforms);
+            const results = await onBroadcastSocial(article.id, targetPlatforms, {
+              angle: socialAngle,
+              includeUtm,
+            });
             const succeeded = results
               .filter((r) => r.ok)
               .map((r) => platformNames[r.platform]);
@@ -500,12 +553,108 @@ function ArticlePreviewWorkspace({
     }
   }
 
+  function syncUrlsInCaptions(nextAngle: SocialPostAngle, nextUtm: boolean) {
+    const rawUrl = article.bloggerUrl?.trim();
+    if (!rawUrl) return;
+    const cat = article.newsCategory ?? article.contentType;
+    const slug = article.seo.urlSlug;
+
+    setBlueskyText((prev) =>
+      rewriteBlogUrlInSocialText(
+        prev,
+        rawUrl,
+        buildTrackedArticleUrl(rawUrl, {
+          platform: "bluesky",
+          angle: nextAngle,
+          slug,
+          category: cat,
+          includeUtm: nextUtm,
+        })
+      )
+    );
+    setFacebookText((prev) =>
+      rewriteBlogUrlInSocialText(
+        prev,
+        rawUrl,
+        buildTrackedArticleUrl(rawUrl, {
+          platform: "facebook",
+          angle: nextAngle,
+          slug,
+          category: cat,
+          includeUtm: nextUtm,
+        })
+      )
+    );
+    setMastodonText((prev) =>
+      rewriteBlogUrlInSocialText(
+        prev,
+        rawUrl,
+        buildTrackedArticleUrl(rawUrl, {
+          platform: "mastodon",
+          angle: nextAngle,
+          slug,
+          category: cat,
+          includeUtm: nextUtm,
+        })
+      )
+    );
+    setTelegramText((prev) =>
+      rewriteBlogUrlInSocialText(
+        prev,
+        rawUrl,
+        buildTrackedArticleUrl(rawUrl, {
+          platform: "telegram",
+          angle: nextAngle,
+          slug,
+          category: cat,
+          includeUtm: nextUtm,
+        })
+      )
+    );
+  }
+
+  function handleSelectSocialAngle(nextAngle: SocialPostAngle) {
+    setSocialAngle(nextAngle);
+    syncUrlsInCaptions(nextAngle, includeUtm);
+  }
+
+  function handleToggleUtm() {
+    const nextUtm = !includeUtm;
+    setIncludeUtm(nextUtm);
+    syncUrlsInCaptions(socialAngle, nextUtm);
+  }
+
+  async function handleRefreshInternalLinksClick() {
+    setActionError("");
+    setActionSuccess("");
+    setBusyAction("refresh-links");
+    try {
+      const { addedCount } = await onRefreshInternalLinks(article.id);
+      setActionSuccess(
+        `Added ${addedCount} smart internal link${addedCount === 1 ? "" : "s"} from your live Quant Post blog posts!`
+      );
+    } catch (err) {
+      setActionError(
+        err instanceof Error
+          ? err.message
+          : "Failed to scan and insert internal links."
+      );
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
   async function handleGenerateHook(platform: SocialPlatformTab) {
     setActionError("");
     setActionSuccess("");
     setBusyAction("social-draft");
     try {
-      const draft = await onGenerateSocialDraft(article.id, platform);
+      const draft = await onGenerateSocialDraft(
+        article.id,
+        platform,
+        socialAngle,
+        includeUtm
+      );
       if (platform === "bluesky") {
         setBlueskyText(draft);
       } else if (platform === "facebook") {
@@ -523,7 +672,12 @@ function ArticlePreviewWorkspace({
             : platform === "telegram"
               ? "Telegram"
               : "Bluesky";
-      setActionSuccess(`Generated engaging ${label} hook with your blog link.`);
+      const angleLabel =
+        SOCIAL_POST_ANGLES.find((a) => a.id === socialAngle)?.label ??
+        "Editorial";
+      setActionSuccess(
+        `Generated ${angleLabel} hook for ${label}${includeUtm ? " with UTM tracking link" : ""}.`
+      );
     } catch (err) {
       setActionError(
         err instanceof Error ? err.message : "Failed to generate social hook."
@@ -979,6 +1133,43 @@ function ArticlePreviewWorkspace({
                   </div>
                 </div>
               </div>
+
+              <div className="md:col-span-2 pt-3 border-t border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1 font-semibold text-slate-600 dark:text-slate-300 text-[11px]">
+                    <Link2 className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" aria-hidden="true" />
+                    Smart Internal Links:
+                  </span>
+                  {article.appliedInternalLinks && article.appliedInternalLinks.length > 0 ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                      {article.appliedInternalLinks.length} live Quant Post{" "}
+                      {article.appliedInternalLinks.length === 1 ? "article" : "articles"} linked
+                    </span>
+                  ) : (
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                      No internal links inserted yet
+                    </span>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={handleRefreshInternalLinksClick}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 dark:border-blue-800 bg-white dark:bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-950/50 disabled:opacity-50 cursor-pointer"
+                >
+                  {busyAction === "refresh-links" ? (
+                    <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                  )}
+                  <span>
+                    {article.appliedInternalLinks && article.appliedInternalLinks.length > 0
+                      ? "Refresh Internal Links"
+                      : "Auto-Link Related Posts"}
+                  </span>
+                </button>
+              </div>
             </div>
 
             {/* Editorial & AdSense Quality Audit Panel */}
@@ -1201,9 +1392,67 @@ function ArticlePreviewWorkspace({
               {!article.bloggerUrl && (
                 <p className="rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50/80 dark:bg-amber-950/40 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-200">
                   Tip: Publish this article to Blogger first so the live Quant Post
-                  article URL is automatically included in your social posts.
+                  article URL (with UTM tracking) is automatically included in your social posts.
                 </p>
               )}
+
+              {/* Social Post Angle Customizer & UTM Link Tracking */}
+              <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <Sparkles className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" aria-hidden="true" />
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+                      Post Angle Customizer
+                    </span>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleToggleUtm}
+                    aria-pressed={includeUtm}
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+                      includeUtm
+                        ? "border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300"
+                        : "border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-400"
+                    }`}
+                  >
+                    <Link2 className="h-3 w-3" aria-hidden="true" />
+                    <span>UTM Tracking: {includeUtm ? "ON" : "OFF"}</span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                  {SOCIAL_POST_ANGLES.map((item) => {
+                    const selected = socialAngle === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => handleSelectSocialAngle(item.id)}
+                        title={item.shortHint}
+                        className={`rounded-lg border px-2.5 py-1.5 text-left transition-colors cursor-pointer ${
+                          selected
+                            ? "border-blue-600 bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300"
+                            : "border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                        }`}
+                      >
+                        <div className="text-[11px] font-bold leading-tight">
+                          {item.fallbackPrefix} {item.label}
+                        </div>
+                        <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                          {item.shortHint}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {includeUtm && (
+                  <p className="text-[10px] font-mono text-slate-500 dark:text-slate-400 truncate">
+                    Tracking params: ?utm_source={socialTab}&amp;utm_medium=social&amp;utm_content={socialAngle}
+                  </p>
+                )}
+              </div>
 
               {socialTab === "bluesky" && (
                 <div className="space-y-3 rounded-xl border border-sky-200/80 dark:border-sky-900/60 bg-sky-50/40 dark:bg-sky-950/15 p-4">
@@ -1828,27 +2077,71 @@ function ArticlePreviewWorkspace({
                 </p>
               </div>
 
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-2">
-                <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm">
-                  Internal Linking Suggestions
-                </h3>
-                {article.seo.internalLinkSuggestions.length === 0 ? (
-                  <p className="text-slate-500 dark:text-slate-400">None generated.</p>
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm inline-flex items-center gap-1.5">
+                    <Link2 className="h-4 w-4 text-blue-600 dark:text-blue-400" aria-hidden="true" />
+                    <span>Smart Internal Links</span>
+                  </h3>
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={handleRefreshInternalLinksClick}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/50 px-2.5 py-1 text-[11px] font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/60 disabled:opacity-50 cursor-pointer"
+                  >
+                    {busyAction === "refresh-links" ? (
+                      <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                    )}
+                    <span>Auto-Link Related Posts</span>
+                  </button>
+                </div>
+
+                {article.appliedInternalLinks && article.appliedInternalLinks.length > 0 ? (
+                  <div className="space-y-1.5">
+                    <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                      Inserted {article.appliedInternalLinks.length} live Blogger link
+                      {article.appliedInternalLinks.length === 1 ? "" : "s"} into article HTML:
+                    </p>
+                    <ul className="space-y-1.5">
+                      {article.appliedInternalLinks.map((link, idx) => (
+                        <li key={idx} className="text-slate-700 dark:text-slate-300">
+                          <a
+                            href={link.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-semibold text-blue-700 dark:text-blue-400 hover:underline inline-flex items-center gap-1"
+                          >
+                            <span>{link.title}</span>
+                            <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
                 ) : (
-                  <ul className="space-y-2">
-                    {article.seo.internalLinkSuggestions.map((link, idx) => (
-                      <li key={idx} className="text-slate-700 dark:text-slate-300">
-                        <span className="font-semibold text-blue-700 dark:text-blue-400">
-                          &ldquo;{link.anchorText}&rdquo;
-                        </span>{" "}
-                        &rarr; {link.suggestedTopic} (
-                        <code className="font-mono text-[11px]">
-                          /{link.suggestedSlug}
-                        </code>
-                        )
-                      </li>
-                    ))}
-                  </ul>
+                  <p className="text-slate-500 dark:text-slate-400">
+                    Click &ldquo;Auto-Link Related Posts&rdquo; to scan your live Quant Post blog and insert relevant internal links.
+                  </p>
+                )}
+
+                {article.seo.internalLinkSuggestions.length > 0 && (
+                  <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800 space-y-1.5">
+                    <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+                      Additional Topic Ideas:
+                    </p>
+                    <ul className="space-y-1">
+                      {article.seo.internalLinkSuggestions.map((link, idx) => (
+                        <li key={idx} className="text-slate-600 dark:text-slate-400">
+                          <span className="font-semibold text-slate-800 dark:text-slate-200">
+                            &ldquo;{link.anchorText}&rdquo;
+                          </span>{" "}
+                          &rarr; {link.suggestedTopic}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
                 )}
               </div>
             </div>

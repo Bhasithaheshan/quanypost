@@ -5,6 +5,7 @@ import {
   buildFallbackTelegramText,
   publishPostToTelegramChannel,
 } from "@/lib/telegram";
+import { buildTrackedArticleUrl } from "@/lib/utm";
 import { postTelegramSchema } from "@/lib/validation";
 
 export const maxDuration = 30;
@@ -52,11 +53,17 @@ export async function POST(
   }
 
   try {
+    const trackedLinkUrl = buildTrackedArticleUrl(article.bloggerUrl, {
+      platform: "telegram",
+      slug: article.seo.urlSlug,
+      category: article.newsCategory ?? article.contentType,
+      includeUtm: true,
+    });
     const result = await publishPostToTelegramChannel({
       channel,
       text: parsed.data.text,
       imageUrl: article.featuredImageUrl,
-      linkUrl: article.bloggerUrl,
+      linkUrl: trackedLinkUrl || article.bloggerUrl,
     });
 
     const now = new Date().toISOString();

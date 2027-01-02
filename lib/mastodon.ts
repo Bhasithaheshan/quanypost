@@ -1,6 +1,7 @@
 import { decryptSecret } from "./crypto";
 import { countGraphemes, getBlueskyTagsForArticle } from "./bluesky";
-import type { ArticleRecord, MastodonAccountStored } from "./types";
+import type { ArticleRecord, MastodonAccountStored, SocialPostAngle } from "./types";
+import { buildTrackedArticleUrl, getSocialAngleMeta } from "./utm";
 
 const DEFAULT_MASTODON_INSTANCE = "https://mastodon.social";
 const MASTODON_MAX_CHARS = 500;
@@ -198,12 +199,19 @@ async function uploadMediaToMastodon(params: {
 
 export function buildFallbackMastodonText(
   article: ArticleRecord,
-  telegramUrl?: string
+  telegramUrl?: string,
+  options?: { angle?: SocialPostAngle; includeUtm?: boolean }
 ): string {
-  const url = article.bloggerUrl?.trim() || "";
-  const tg = telegramUrl?.trim() || "";
   const category = article.newsCategory ?? article.contentType;
   const isTool = !category || category === "ai-tools";
+  const url = buildTrackedArticleUrl(article.bloggerUrl, {
+    platform: "mastodon",
+    angle: options?.angle,
+    slug: article.seo.urlSlug,
+    category,
+    includeUtm: options?.includeUtm ?? true,
+  });
+  const tg = telegramUrl?.trim() || "";
   const tags = getBlueskyTagsForArticle(article);
   const urlPart = url
     ? `\n\n${isTool ? "Read the full guide" : "Read the full story"}:\n${url}`
@@ -217,10 +225,13 @@ export function buildFallbackMastodonText(
   const maxHookLen = Math.max(60, MASTODON_MAX_CHARS - suffixLen - 4);
   const rawTitle = article.seo.seoTitle.trim();
   const rawMeta = article.seo.metaDescription.trim();
+  const anglePrefix = isTool
+    ? "⚡"
+    : getSocialAngleMeta(options?.angle).fallbackPrefix;
 
-  let hook = `${isTool ? "⚡" : "🚨"} ${rawTitle}\n\n${rawMeta}`;
+  let hook = `${anglePrefix} ${rawTitle}\n\n${rawMeta}`;
   if (Math.max(countGraphemes(hook), Array.from(hook).length) > maxHookLen) {
-    hook = `${isTool ? "⚡" : "🚨"} ${rawTitle}`;
+    hook = `${anglePrefix} ${rawTitle}`;
   }
   if (Array.from(hook).length > maxHookLen) {
     hook = Array.from(hook).slice(0, maxHookLen - 1).join("").trimEnd() + "…";

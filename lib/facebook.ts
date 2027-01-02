@@ -1,6 +1,7 @@
 import { decryptSecret } from "./crypto";
 import { getBlueskyTagsForArticle } from "./bluesky";
-import type { ArticleRecord, FacebookPageStored } from "./types";
+import type { ArticleRecord, FacebookPageStored, SocialPostAngle } from "./types";
+import { buildTrackedArticleUrl, getSocialAngleMeta } from "./utm";
 
 const FACEBOOK_GRAPH_BASE = "https://graph.facebook.com/v21.0";
 
@@ -94,18 +95,28 @@ function getCloudinaryOptimizedImageUrl(rawUrl: string): string {
 
 export function buildFallbackFacebookText(
   article: ArticleRecord,
-  telegramUrl?: string
+  telegramUrl?: string,
+  options?: { angle?: SocialPostAngle; includeUtm?: boolean }
 ): string {
-  const url = article.bloggerUrl?.trim() || "";
-  const tg = telegramUrl?.trim() || "";
   const category = article.newsCategory ?? article.contentType;
   const isTool = !category || category === "ai-tools";
+  const url = buildTrackedArticleUrl(article.bloggerUrl, {
+    platform: "facebook",
+    angle: options?.angle,
+    slug: article.seo.urlSlug,
+    category,
+    includeUtm: options?.includeUtm ?? true,
+  });
+  const tg = telegramUrl?.trim() || "";
   const tags = getBlueskyTagsForArticle(article);
   const rawTitle = article.seo.seoTitle.trim();
   const rawMeta = article.seo.metaDescription.trim();
+  const anglePrefix = isTool
+    ? "⚡"
+    : getSocialAngleMeta(options?.angle).fallbackPrefix;
 
   const parts = [
-    `${isTool ? "⚡" : "🚨"} ${rawTitle}`,
+    `${anglePrefix} ${rawTitle}`,
     rawMeta,
     url
       ? `${isTool ? "Read the full breakdown & video guide here" : "Read the full report on Quant Post"}:\n${url}`

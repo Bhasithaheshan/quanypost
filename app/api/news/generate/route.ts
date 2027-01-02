@@ -12,6 +12,10 @@ import {
   ensureYouTubeSectionInBody,
 } from "@/lib/html-builder";
 import {
+  applySmartInternalLinksHtml,
+  getPublishedInternalLinkCandidates,
+} from "@/lib/internal-linking";
+import {
   ensureFinancialDisclaimerHtml,
   ensureSourcesSectionHtml,
   evaluateArticleQuality,
@@ -137,22 +141,30 @@ export async function POST(request: NextRequest) {
       const now = new Date().toISOString();
 
       try {
-        // Stage 1: Deep News Research
+        // Stage 1: Deep News Research (+ Smart Internal Link discovery in parallel)
         send({
           type: "progress",
           stage: "researching",
           message: `Researching ${categoryDisplayName} sources and facts for "${headline}"...`,
         });
-        const research = await researchAINews({
-          headline,
-          newsCategory,
-          newsSubcategory,
-          sourceUrl,
-          sourceName,
-          sourceSummary,
-          newsDate,
-          additionalInstructions,
-        });
+        const [research, internalLinkCandidates] = await Promise.all([
+          researchAINews({
+            headline,
+            newsCategory,
+            newsSubcategory,
+            sourceUrl,
+            sourceName,
+            sourceSummary,
+            newsDate,
+            additionalInstructions,
+          }),
+          getPublishedInternalLinkCandidates({
+            headline,
+            category: newsCategory,
+            excludeId: id,
+            maxCandidates: 5,
+          }).catch(() => []),
+        ]);
 
         // Stage 2: Write Compelling News Article
         send({
@@ -168,6 +180,7 @@ export async function POST(request: NextRequest) {
           additionalInstructions,
           researchBrief: research.researchBrief,
           sources: research.sources,
+          availableInternalLinks: internalLinkCandidates,
         });
 
         // Stage 3: SEO Metadata & Category Labels
@@ -246,10 +259,12 @@ export async function POST(request: NextRequest) {
           bodyWithVideo,
           newsCategory
         );
-        const cleanBodyHtml = ensureSourcesSectionHtml(
+        const bodyWithSources = ensureSourcesSectionHtml(
           bodyWithDisclaimer,
           research.sources
         );
+        const { bodyHtml: cleanBodyHtml, appliedLinks: appliedInternalLinks } =
+          applySmartInternalLinksHtml(bodyWithSources, internalLinkCandidates);
         const bloggerHtml = buildBloggerArticleHtml({
           bodyHtml: cleanBodyHtml,
           toolName: headline,
@@ -298,6 +313,7 @@ export async function POST(request: NextRequest) {
           bodyHtml: cleanBodyHtml,
           bloggerHtml,
           sources: research.sources,
+          appliedInternalLinks,
           researchSummary: research.researchBrief,
           status: initialStatus,
           qualityReview,
