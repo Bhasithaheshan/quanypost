@@ -19,6 +19,10 @@ import {
   ensureSourcesSectionHtml,
   evaluateArticleQuality,
 } from "@/lib/quality-review";
+import {
+  ensureFaqSectionHtml,
+  ensureKeyMetricsBoxHtml,
+} from "@/lib/rich-results";
 import { getArticle, saveArticle } from "@/lib/storage";
 import {
   normalizeBloggerLabels,
@@ -128,23 +132,43 @@ export async function POST(request: NextRequest, { params }: ParamsContext) {
       existing.toolName,
       existing.youtubeVideoId
     );
-    const bodyWithDisclaimer = ensureFinancialDisclaimerHtml(
+    const bodyWithMetrics = ensureKeyMetricsBoxHtml(
       bodyWithVideo,
+      generated.keyMetrics,
       resolvedCategory ?? existing.contentType
     );
-    const bodyWithSources = ensureSourcesSectionHtml(
+    const bodyWithDisclaimer = ensureFinancialDisclaimerHtml(
+      bodyWithMetrics,
+      resolvedCategory ?? existing.contentType
+    );
+    const bodyWithFaq = ensureFaqSectionHtml(
       bodyWithDisclaimer,
+      generated.faqItems
+    );
+    const bodyWithSources = ensureSourcesSectionHtml(
+      bodyWithFaq,
       research.sources
     );
     const { bodyHtml: cleanBodyHtml, appliedLinks: appliedInternalLinks } =
       applySmartInternalLinksHtml(bodyWithSources, internalLinkCandidates);
 
+    const regenedAt = new Date().toISOString();
     const bloggerHtml = buildBloggerArticleHtml({
       bodyHtml: cleanBodyHtml,
       toolName: existing.toolName,
       youtubeVideoId: existing.youtubeVideoId,
       featuredImageUrl: existing.featuredImageUrl,
       imageAltText: normalizedSeo.imageAltText,
+      seoTitle: normalizedSeo.seoTitle,
+      metaDescription: normalizedSeo.metaDescription,
+      keywords: [normalizedSeo.primaryKeyword, ...normalizedSeo.secondaryKeywords],
+      articleSection: normalizedSeo.labels[0],
+      bloggerUrl: existing.bloggerUrl,
+      datePublished: existing.publishedAt ?? existing.createdAt,
+      dateModified: regenedAt,
+      contentType: existing.contentType,
+      newsCategory: resolvedCategory ?? undefined,
+      faqItems: generated.faqItems,
     });
 
     const qualityReview = evaluateArticleQuality({
@@ -178,6 +202,8 @@ export async function POST(request: NextRequest, { params }: ParamsContext) {
       bloggerHtml,
       sources: research.sources,
       appliedInternalLinks,
+      faqItems: generated.faqItems,
+      keyMetrics: generated.keyMetrics,
       researchSummary: research.researchBrief,
       status: nextStatus,
       qualityReview,

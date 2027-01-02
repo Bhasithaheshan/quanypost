@@ -21,6 +21,10 @@ import {
   evaluateArticleQuality,
 } from "@/lib/quality-review";
 import {
+  ensureFaqSectionHtml,
+  ensureKeyMetricsBoxHtml,
+} from "@/lib/rich-results";
+import {
   findDuplicateNewsArticles,
   isSimilarHeadline,
   saveArticle,
@@ -255,12 +259,21 @@ export async function POST(request: NextRequest) {
           headline,
           videoId
         );
-        const bodyWithDisclaimer = ensureFinancialDisclaimerHtml(
+        const bodyWithMetrics = ensureKeyMetricsBoxHtml(
           bodyWithVideo,
+          generated.keyMetrics,
           newsCategory
         );
-        const bodyWithSources = ensureSourcesSectionHtml(
+        const bodyWithDisclaimer = ensureFinancialDisclaimerHtml(
+          bodyWithMetrics,
+          newsCategory
+        );
+        const bodyWithFaq = ensureFaqSectionHtml(
           bodyWithDisclaimer,
+          generated.faqItems
+        );
+        const bodyWithSources = ensureSourcesSectionHtml(
+          bodyWithFaq,
           research.sources
         );
         const { bodyHtml: cleanBodyHtml, appliedLinks: appliedInternalLinks } =
@@ -271,6 +284,15 @@ export async function POST(request: NextRequest) {
           youtubeVideoId: videoId,
           featuredImageUrl,
           imageAltText: normalizedSeo.imageAltText,
+          seoTitle: normalizedSeo.seoTitle,
+          metaDescription: normalizedSeo.metaDescription,
+          keywords: [normalizedSeo.primaryKeyword, ...normalizedSeo.secondaryKeywords],
+          articleSection: normalizedSeo.labels[0],
+          datePublished: now,
+          dateModified: now,
+          contentType: newsCategory,
+          newsCategory,
+          faqItems: generated.faqItems,
         });
 
         const qualityReview = evaluateArticleQuality({
@@ -314,6 +336,8 @@ export async function POST(request: NextRequest) {
           bloggerHtml,
           sources: research.sources,
           appliedInternalLinks,
+          faqItems: generated.faqItems,
+          keyMetrics: generated.keyMetrics,
           researchSummary: research.researchBrief,
           status: initialStatus,
           qualityReview,

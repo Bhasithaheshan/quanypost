@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isCurrentRequestAuthenticated } from "@/lib/auth";
 import { uploadFeaturedImage } from "@/lib/cloudinary";
-import { buildBloggerArticleHtml } from "@/lib/html-builder";
+import { buildBloggerArticleHtmlFromRecord } from "@/lib/html-builder";
 import { evaluateArticleQuality } from "@/lib/quality-review";
 import { getArticle, saveArticle } from "@/lib/storage";
 import { resolveNewsCategory } from "@/lib/validation";
@@ -69,12 +69,8 @@ export async function POST(request: NextRequest, { params }: ParamsContext) {
       slug: existing.seo.urlSlug,
     });
 
-    const bloggerHtml = buildBloggerArticleHtml({
-      bodyHtml: existing.bodyHtml,
-      toolName: existing.toolName,
-      youtubeVideoId: existing.youtubeVideoId,
+    const bloggerHtml = buildBloggerArticleHtmlFromRecord(existing, {
       featuredImageUrl: uploaded.secureUrl,
-      imageAltText: existing.seo.imageAltText,
     });
 
     const qualityReview = evaluateArticleQuality({

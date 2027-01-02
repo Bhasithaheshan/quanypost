@@ -121,6 +121,17 @@ export interface AppliedInternalLink {
   labels?: string[];
 }
 
+export interface ArticleFaqItem {
+  question: string;
+  answer: string;
+}
+
+export interface FinancialKeyMetric {
+  label: string;
+  value: string;
+  note?: string;
+}
+
 export interface InternalLinkSuggestion {
   anchorText: string;
   suggestedTopic: string;
@@ -159,6 +170,8 @@ export interface ArticleRecord {
   bloggerHtml: string;
   sources: GroundingSource[];
   appliedInternalLinks?: AppliedInternalLink[];
+  faqItems?: ArticleFaqItem[];
+  keyMetrics?: FinancialKeyMetric[];
   researchSummary: string;
   status: ArticleStatus;
   bloggerPostId?: string;

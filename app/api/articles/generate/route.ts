@@ -193,6 +193,13 @@ export async function POST(request: NextRequest) {
           youtubeVideoId: videoId,
           featuredImageUrl,
           imageAltText: normalizedSeo.imageAltText,
+          seoTitle: normalizedSeo.seoTitle,
+          metaDescription: normalizedSeo.metaDescription,
+          keywords: [normalizedSeo.primaryKeyword, ...normalizedSeo.secondaryKeywords],
+          articleSection: normalizedSeo.labels[0],
+          datePublished: now,
+          dateModified: now,
+          contentType: "ai-tools",
         });
 
         // Stage 7: Save Draft & Ready for Review (NEVER auto-publish)

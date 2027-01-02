@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { isCurrentRequestAuthenticated } from "@/lib/auth";
-import { buildBloggerArticleHtml } from "@/lib/html-builder";
+import { buildBloggerArticleHtmlFromRecord } from "@/lib/html-builder";
 import {
   applySmartInternalLinksHtml,
   getPublishedInternalLinkCandidates,
@@ -51,12 +51,8 @@ export async function POST(
     { forceRefreshBox: true }
   );
 
-  const bloggerHtml = buildBloggerArticleHtml({
+  const bloggerHtml = buildBloggerArticleHtmlFromRecord(existing, {
     bodyHtml: linkedBodyHtml,
-    toolName: existing.toolName,
-    youtubeVideoId: existing.youtubeVideoId,
-    featuredImageUrl: existing.featuredImageUrl,
-    imageAltText: existing.seo.imageAltText,
   });
 
   const qualityReview = evaluateArticleQuality({

@@ -84,6 +84,9 @@ interface ArticlePreviewPanelProps {
     includeUtm?: boolean
   ) => Promise<string>;
   onRefreshInternalLinks: (id: string) => Promise<{ addedCount: number }>;
+  onRefreshRichResults: (
+    id: string
+  ) => Promise<{ faqCount: number; metricsCount: number }>;
   onPostToMastodon: (id: string, text: string) => Promise<void>;
   onPostToFacebook: (id: string, text: string) => Promise<void>;
   onPostToTelegram: (id: string, text?: string) => Promise<void>;
@@ -114,6 +117,7 @@ type BusyAction =
   | "upload-image"
   | "save-edit"
   | "refresh-links"
+  | "refresh-rich-results"
   | "publish"
   | "draft"
   | "bsky-draft"
@@ -285,6 +289,7 @@ function ArticlePreviewWorkspace({
   onPostToBluesky,
   onGenerateSocialDraft,
   onRefreshInternalLinks,
+  onRefreshRichResults,
   onPostToMastodon,
   onPostToFacebook,
   onPostToTelegram,
@@ -635,6 +640,26 @@ function ArticlePreviewWorkspace({
         err instanceof Error
           ? err.message
           : "Failed to scan and insert internal links."
+      );
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
+  async function handleRefreshRichResultsClick() {
+    setActionError("");
+    setActionSuccess("");
+    setBusyAction("refresh-rich-results");
+    try {
+      const { faqCount, metricsCount } = await onRefreshRichResults(article.id);
+      setActionSuccess(
+        `Rich Results Pack updated (${faqCount} FAQ item${faqCount === 1 ? "" : "s"}, ${metricsCount} key metric card${metricsCount === 1 ? "" : "s"}, + JSON-LD Schema embedded).`
+      );
+    } catch (err) {
+      setActionError(
+        err instanceof Error
+          ? err.message
+          : "Failed to generate Rich Results FAQ & Key Metrics."
       );
     } finally {
       setBusyAction(null);
@@ -1164,6 +1189,48 @@ function ArticlePreviewWorkspace({
                     {article.appliedInternalLinks && article.appliedInternalLinks.length > 0
                       ? "Refresh Internal Links"
                       : "Auto-Link Related Posts"}
+                  </span>
+                </button>
+              </div>
+
+              <div className="md:col-span-2 pt-2.5 border-t border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1 font-semibold text-slate-600 dark:text-slate-300 text-[11px]">
+                    <Sparkles className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                    Google Rich Results:
+                  </span>
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                    {article.bloggerHtml.includes("application/ld+json")
+                      ? "JSON-LD Schema Active"
+                      : "JSON-LD Ready on Save"}
+                  </span>
+                  {article.faqItems && article.faqItems.length > 0 && (
+                    <span className="inline-flex items-center rounded-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-2 py-0.5 text-[10px] font-semibold text-slate-700 dark:text-slate-300">
+                      {article.faqItems.length} FAQ
+                    </span>
+                  )}
+                  {article.keyMetrics && article.keyMetrics.length > 0 && (
+                    <span className="inline-flex items-center rounded-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-2 py-0.5 text-[10px] font-semibold text-slate-700 dark:text-slate-300">
+                      {article.keyMetrics.length} Key Metrics
+                    </span>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={handleRefreshRichResultsClick}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-white dark:bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 disabled:opacity-50 cursor-pointer"
+                >
+                  {busyAction === "refresh-rich-results" ? (
+                    <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Sparkles className="h-3 w-3" aria-hidden="true" />
+                  )}
+                  <span>
+                    {article.faqItems && article.faqItems.length > 0
+                      ? "Refresh FAQ & Metrics"
+                      : "Add FAQ, Metrics & Schema"}
                   </span>
                 </button>
               </div>
@@ -2149,6 +2216,78 @@ function ArticlePreviewWorkspace({
                     </ul>
                   </div>
                 )}
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm inline-flex items-center gap-1.5">
+                  <Sparkles className="h-4 w-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                  <span>Google Rich Results Pack (JSON-LD Schema, FAQ &amp; Key Metrics)</span>
+                </h3>
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={handleRefreshRichResultsClick}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 disabled:opacity-50 cursor-pointer"
+                >
+                  {busyAction === "refresh-rich-results" ? (
+                    <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                  )}
+                  <span>
+                    {article.faqItems && article.faqItems.length > 0
+                      ? "Regenerate FAQ & Metrics"
+                      : "Generate FAQ & Metrics"}
+                  </span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div className="rounded-lg border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-3 space-y-1.5">
+                  <p className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                    Key Metrics / Facts ({article.keyMetrics?.length ?? 0})
+                  </p>
+                  {article.keyMetrics && article.keyMetrics.length > 0 ? (
+                    <ul className="space-y-1">
+                      {article.keyMetrics.map((m, i) => (
+                        <li key={i} className="text-[11px] text-slate-700 dark:text-slate-300">
+                          <span className="font-semibold text-slate-900 dark:text-slate-100">
+                            {m.label}:
+                          </span>{" "}
+                          {m.value}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      No key metric cards extracted yet.
+                    </p>
+                  )}
+                </div>
+
+                <div className="rounded-lg border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-3 space-y-1.5">
+                  <p className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                    FAQ Schema Items ({article.faqItems?.length ?? 0})
+                  </p>
+                  {article.faqItems && article.faqItems.length > 0 ? (
+                    <ul className="space-y-1">
+                      {article.faqItems.map((faq, i) => (
+                        <li key={i} className="text-[11px] text-slate-700 dark:text-slate-300">
+                          <span className="font-semibold text-slate-900 dark:text-slate-100">
+                            Q:
+                          </span>{" "}
+                          {faq.question}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Click &ldquo;Generate FAQ &amp; Metrics&rdquo; to enrich this draft.
+                    </p>
+                  )}
+                </div>
               </div>
             </div>
 

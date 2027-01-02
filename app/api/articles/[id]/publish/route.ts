@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { isCurrentRequestAuthenticated } from "@/lib/auth";
 import { isBloggerInvalidGrantError, publishPostToBlogger } from "@/lib/blogger";
 import { generateBlueskyPostText } from "@/lib/gemini";
-import { buildBloggerArticleHtml } from "@/lib/html-builder";
+import { buildBloggerArticleHtmlFromRecord } from "@/lib/html-builder";
 import { evaluateArticleQuality } from "@/lib/quality-review";
 import { getArticle, saveArticle } from "@/lib/storage";
 import {
@@ -90,12 +90,11 @@ export async function POST(request: NextRequest, { params }: ParamsContext) {
     );
   }
 
-  const finalHtml = buildBloggerArticleHtml({
-    bodyHtml: existing.bodyHtml,
-    toolName: existing.toolName,
-    youtubeVideoId: existing.youtubeVideoId,
-    featuredImageUrl: existing.featuredImageUrl,
-    imageAltText: existing.seo.imageAltText,
+  const publishTimestamp = new Date().toISOString();
+  const finalHtml = buildBloggerArticleHtmlFromRecord(existing, {
+    seo: updatedSeo,
+    datePublished: existing.publishedAt ?? publishTimestamp,
+    dateModified: publishTimestamp,
   });
 
   try {

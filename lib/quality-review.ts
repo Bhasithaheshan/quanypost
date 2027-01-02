@@ -1,4 +1,5 @@
 import { stripAutoInternalLinksBlock } from "./internal-linking";
+import { stripAutoRichResultBlocks } from "./rich-results";
 import type {
   ArticleContentType,
   ArticleSEO,
@@ -227,11 +228,13 @@ export function evaluateArticleQuality(params: {
 
   // 2. Source Reliability & Attribution
   let sourceReliability: QualityCheckStatus = "pass";
-  const bodyWithoutInternalLinks = stripAutoInternalLinksBlock(bodyHtml);
+  const bodyWithoutAutoBlocks = stripAutoRichResultBlocks(
+    stripAutoInternalLinksBlock(bodyHtml)
+  );
   const validSources = sources.filter(
     (s) => s.url && /^https?:\/\//i.test(s.url) && !/example\.com/i.test(s.url)
   );
-  const hrefMatches = [...bodyWithoutInternalLinks.matchAll(/href=["']([^"']+)["']/gi)].map(
+  const hrefMatches = [...bodyWithoutAutoBlocks.matchAll(/href=["']([^"']+)["']/gi)].map(
     (m) => m[1]
   );
   const externalLinks = hrefMatches.filter(
@@ -256,7 +259,7 @@ export function evaluateArticleQuality(params: {
 
   // 3. Originality & Editorial Boilerplate Check
   let originality: QualityCheckStatus = "pass";
-  const paragraphs = [...bodyWithoutInternalLinks.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gi)]
+  const paragraphs = [...bodyWithoutAutoBlocks.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gi)]
     .map((m) =>
       stripHtmlToPlainText(m[1])
         .toLowerCase()

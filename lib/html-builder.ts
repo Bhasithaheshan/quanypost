@@ -1,3 +1,11 @@
+import { buildRichResultsJsonLdScript } from "./rich-results";
+import type {
+  ArticleContentType,
+  ArticleFaqItem,
+  ArticleRecord,
+  ArticleSEO,
+  NewsCategory,
+} from "./types";
 import { buildResponsiveYouTubeEmbed } from "./youtube";
 
 export const YOUTUBE_EMBED_PLACEHOLDER = "{{YOUTUBE_VIDEO_EMBED}}";
@@ -102,8 +110,34 @@ export function buildBloggerArticleHtml(params: {
   youtubeVideoId: string;
   featuredImageUrl: string;
   imageAltText: string;
+  seoTitle?: string;
+  metaDescription?: string;
+  keywords?: string[];
+  articleSection?: string;
+  bloggerUrl?: string;
+  datePublished?: string;
+  dateModified?: string;
+  contentType?: ArticleContentType;
+  newsCategory?: NewsCategory;
+  faqItems?: ArticleFaqItem[];
 }): string {
-  const { bodyHtml, toolName, youtubeVideoId, featuredImageUrl, imageAltText } = params;
+  const {
+    bodyHtml,
+    toolName,
+    youtubeVideoId,
+    featuredImageUrl,
+    imageAltText,
+    seoTitle,
+    metaDescription,
+    keywords,
+    articleSection,
+    bloggerUrl,
+    datePublished,
+    dateModified,
+    contentType,
+    newsCategory,
+    faqItems,
+  } = params;
 
   const normalizedBody = ensureYouTubeSectionInBody(
     bodyHtml,
@@ -129,7 +163,24 @@ export function buildBloggerArticleHtml(params: {
       ].join("\n")
     : "";
 
+  const jsonLdScript = seoTitle
+    ? buildRichResultsJsonLdScript({
+        headline: seoTitle,
+        description: metaDescription || seoTitle,
+        featuredImageUrl,
+        bloggerUrl,
+        datePublished,
+        dateModified,
+        keywords,
+        articleSection,
+        contentType,
+        newsCategory,
+        faqItems,
+      })
+    : "";
+
   return [
+    jsonLdScript,
     '<article class="ai-beyond-ai-tool-article" style="font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,Helvetica,Arial,sans-serif;color:#1e293b;line-height:1.75;font-size:17px;max-width:860px;margin:0 auto;">',
     featuredImageFigure,
     bodyWithVideo,
@@ -137,4 +188,36 @@ export function buildBloggerArticleHtml(params: {
   ]
     .filter(Boolean)
     .join("\n\n");
+}
+
+export function buildBloggerArticleHtmlFromRecord(
+  article: ArticleRecord,
+  overrides?: {
+    bodyHtml?: string;
+    featuredImageUrl?: string;
+    seo?: ArticleSEO;
+    faqItems?: ArticleFaqItem[];
+    datePublished?: string;
+    dateModified?: string;
+    bloggerUrl?: string;
+  }
+): string {
+  const seo = overrides?.seo ?? article.seo;
+  return buildBloggerArticleHtml({
+    bodyHtml: overrides?.bodyHtml ?? article.bodyHtml,
+    toolName: article.toolName,
+    youtubeVideoId: article.youtubeVideoId,
+    featuredImageUrl: overrides?.featuredImageUrl ?? article.featuredImageUrl,
+    imageAltText: seo.imageAltText,
+    seoTitle: seo.seoTitle,
+    metaDescription: seo.metaDescription,
+    keywords: [seo.primaryKeyword, ...seo.secondaryKeywords],
+    articleSection: seo.labels[0],
+    bloggerUrl: overrides?.bloggerUrl ?? article.bloggerUrl,
+    datePublished: overrides?.datePublished ?? article.publishedAt ?? article.createdAt,
+    dateModified: overrides?.dateModified ?? new Date().toISOString(),
+    contentType: article.contentType,
+    newsCategory: article.newsCategory,
+    faqItems: overrides?.faqItems ?? article.faqItems,
+  });
 }

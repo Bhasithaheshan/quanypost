@@ -1,8 +1,10 @@
 import { GoogleGenAI, Type } from "@google/genai";
 import type {
   AppliedInternalLink,
+  ArticleFaqItem,
   ArticleRecord,
   ArticleSEO,
+  FinancialKeyMetric,
   GroundingSource,
   NewsCategory,
   SocialPlatform,
@@ -714,6 +716,8 @@ export interface GeneratedArticleData {
   imagePrompt: string;
   bodyHtml: string;
   uncertaintyFlags?: string[];
+  faqItems?: ArticleFaqItem[];
+  keyMetrics?: FinancialKeyMetric[];
 }
 
 /**
@@ -1444,6 +1448,12 @@ export async function generateNewsArticleAndSeo(params: {
     "- imageAltText: Descriptive alt text reflecting the exact visual subject.",
     editorialCfg.imagePromptGuidance,
     "- internalLinkSuggestions: 2 to 3 internal link ideas for AI & Beyond / Quant Post.",
+    "- faqItems: 3 to 4 realistic reader questions and crisp factual answers (40-70 words each) strictly grounded in VERIFIED NEWS RESEARCH DOSSIER — NEVER fabricate unverified facts or predictions.",
+    `- keyMetrics: ${
+      newsCategory === "financial-news"
+        ? "3 to 5 key financial/market data points ({ label, value, note }) strictly verified from the research dossier (prices, percentages, thresholds, effective dates, or official rate figures)."
+        : "2 to 4 crisp verified snapshot data points ({ label, value, note }) from the dossier (dates, funding, benchmarks, thresholds, or official figures)."
+    } Return [] if no verified metrics exist; NEVER invent numbers.`,
     "- uncertaintyFlags: Array of strings flagging ONLY critical unverified CENTRAL factual claims, contradictory primary figures, or unconfirmed rumors/leaks that make publishing unsafe without human verification. Do NOT add items merely because internal/proprietary algorithmic or operational criteria are undisclosed, because reputable sources emphasize different secondary market drivers/catalysts, or because future policy outcomes or commercial details are not yet publicly announced. Return [] when the core news event is confirmed by reliable sources.",
   ]
     .filter(Boolean)
@@ -1492,6 +1502,29 @@ export async function generateNewsArticleAndSeo(params: {
                     required: ["anchorText", "suggestedTopic", "suggestedSlug"],
                   },
                 },
+                faqItems: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      question: { type: Type.STRING },
+                      answer: { type: Type.STRING },
+                    },
+                    required: ["question", "answer"],
+                  },
+                },
+                keyMetrics: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      label: { type: Type.STRING },
+                      value: { type: Type.STRING },
+                      note: { type: Type.STRING },
+                    },
+                    required: ["label", "value"],
+                  },
+                },
                 uncertaintyFlags: {
                   type: Type.ARRAY,
                   items: { type: Type.STRING },
@@ -1508,6 +1541,8 @@ export async function generateNewsArticleAndSeo(params: {
                 "imageAltText",
                 "imagePrompt",
                 "internalLinkSuggestions",
+                "faqItems",
+                "keyMetrics",
                 "uncertaintyFlags",
                 "bodyHtml",
               ],
@@ -1567,6 +1602,33 @@ export async function generateNewsArticleAndSeo(params: {
         .filter((s) => s.anchorText && s.suggestedTopic)
     : [];
 
+  const faqItems: ArticleFaqItem[] = Array.isArray(parsed.faqItems)
+    ? parsed.faqItems
+        .map((item) => {
+          const obj = item as Record<string, unknown>;
+          return {
+            question: String(obj.question ?? "").trim(),
+            answer: String(obj.answer ?? "").trim(),
+          };
+        })
+        .filter((f) => f.question.length >= 8 && f.answer.length >= 20)
+        .slice(0, 5)
+    : [];
+
+  const keyMetrics: FinancialKeyMetric[] = Array.isArray(parsed.keyMetrics)
+    ? parsed.keyMetrics
+        .map((item) => {
+          const obj = item as Record<string, unknown>;
+          return {
+            label: String(obj.label ?? "").trim(),
+            value: String(obj.value ?? "").trim(),
+            note: String(obj.note ?? "").trim() || undefined,
+          };
+        })
+        .filter((m) => m.label && m.value)
+        .slice(0, 6)
+    : [];
+
   const uncertaintyFlags = Array.isArray(parsed.uncertaintyFlags)
     ? parsed.uncertaintyFlags.map((u) => String(u).trim()).filter(Boolean)
     : [];
@@ -1590,6 +1652,8 @@ export async function generateNewsArticleAndSeo(params: {
     imagePrompt,
     bodyHtml,
     uncertaintyFlags,
+    faqItems,
+    keyMetrics,
   };
 }
 
@@ -1792,4 +1856,119 @@ export async function generateBlueskyPostText(
   article: ArticleRecord
 ): Promise<string> {
   return generateSocialPostText(article, "bluesky");
+}
+
+/**
+ * Generates or refreshes verified FAQ Q&A pairs and Key Metrics / Key Facts
+ * from an existing article's content and research dossier for Rich Results.
+ */
+export async function generateRichResultsForArticle(
+  article: ArticleRecord
+): Promise<{
+  faqItems: ArticleFaqItem[];
+  keyMetrics: FinancialKeyMetric[];
+}> {
+  const category = article.newsCategory ?? article.contentType;
+  const isFinancial = category === "financial-news";
+  const plainBody = article.bodyHtml
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 5000);
+
+  const prompt = [
+    `Extract structured Google Search Rich Results (FAQ + Key ${isFinancial ? "Financial Metrics" : "Facts"}) strictly from this article & research dossier.`,
+    `Headline: ${article.seo.seoTitle || article.toolName}`,
+    `Category: ${category || "news"}`,
+    article.researchSummary ? `Research Dossier: ${article.researchSummary.slice(0, 2000)}` : "",
+    `Article Body: ${plainBody}`,
+    "",
+    "STRICT FACTUAL RULES:",
+    "- faqItems: 3 to 4 realistic reader questions & concise factual answers (35-70 words each) strictly supported by the article above.",
+    `- keyMetrics: ${
+      isFinancial
+        ? "3 to 5 key financial/market metrics ({ label, value, note }) strictly verified in the article (prices, percentages, thresholds, effective dates, policy rates)."
+        : "2 to 4 verified key fact cards ({ label, value, note }) strictly stated in the article."
+    } Return [] if fewer than 2 verified data points exist.`,
+    "- NEVER invent statistics, prices, dates, or forecasts.",
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  const parsed = await runWithKeyAndModelFallback(
+    "text",
+    getTextModelCandidates("text"),
+    async (ai, model, abortSignal) => {
+      const res = await ai.models.generateContent({
+        model,
+        contents: prompt,
+        config: {
+          temperature: 0.25,
+          abortSignal,
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              faqItems: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    question: { type: Type.STRING },
+                    answer: { type: Type.STRING },
+                  },
+                  required: ["question", "answer"],
+                },
+              },
+              keyMetrics: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    label: { type: Type.STRING },
+                    value: { type: Type.STRING },
+                    note: { type: Type.STRING },
+                  },
+                  required: ["label", "value"],
+                },
+              },
+            },
+            required: ["faqItems", "keyMetrics"],
+          },
+        },
+      });
+      return parseArticleJsonResponse(res, model);
+    },
+    20_000,
+    15_000
+  );
+
+  const faqItems: ArticleFaqItem[] = Array.isArray(parsed.faqItems)
+    ? parsed.faqItems
+        .map((item) => {
+          const obj = item as Record<string, unknown>;
+          return {
+            question: String(obj.question ?? "").trim(),
+            answer: String(obj.answer ?? "").trim(),
+          };
+        })
+        .filter((f) => f.question.length >= 8 && f.answer.length >= 20)
+        .slice(0, 5)
+    : [];
+
+  const keyMetrics: FinancialKeyMetric[] = Array.isArray(parsed.keyMetrics)
+    ? parsed.keyMetrics
+        .map((item) => {
+          const obj = item as Record<string, unknown>;
+          return {
+            label: String(obj.label ?? "").trim(),
+            value: String(obj.value ?? "").trim(),
+            note: String(obj.note ?? "").trim() || undefined,
+          };
+        })
+        .filter((m) => m.label && m.value)
+        .slice(0, 6)
+    : [];
+
+  return { faqItems, keyMetrics };
 }

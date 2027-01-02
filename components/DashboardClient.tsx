@@ -463,6 +463,31 @@ export function DashboardClient({
     return { addedCount: data.addedCount ?? 0 };
   }
 
+  async function handleRefreshRichResults(id: string): Promise<{
+    faqCount: number;
+    metricsCount: number;
+  }> {
+    const res = await fetch(`/api/articles/${id}/rich-results`, {
+      method: "POST",
+    });
+    const data = (await res.json()) as {
+      article?: ArticleRecord;
+      faqCount?: number;
+      metricsCount?: number;
+      error?: string;
+    };
+    if (!res.ok || !data.article) {
+      throw new Error(
+        data.error ?? "Failed to generate Rich Results FAQ & Key Metrics."
+      );
+    }
+    upsertArticle(data.article);
+    return {
+      faqCount: data.faqCount ?? 0,
+      metricsCount: data.metricsCount ?? 0,
+    };
+  }
+
   async function handlePostToMastodon(id: string, text: string) {
     const res = await fetch(`/api/articles/${id}/post-mastodon`, {
       method: "POST",
@@ -770,6 +795,7 @@ export function DashboardClient({
                     onPostToBluesky={handlePostToBluesky}
                     onGenerateSocialDraft={handleGenerateSocialDraft}
                     onRefreshInternalLinks={handleRefreshInternalLinks}
+                    onRefreshRichResults={handleRefreshRichResults}
                     onPostToMastodon={handlePostToMastodon}
                     onPostToFacebook={handlePostToFacebook}
                     onPostToTelegram={handlePostToTelegram}

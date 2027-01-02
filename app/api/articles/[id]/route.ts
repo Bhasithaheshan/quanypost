@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isCurrentRequestAuthenticated } from "@/lib/auth";
 import {
-  buildBloggerArticleHtml,
+  buildBloggerArticleHtmlFromRecord,
   ensureYouTubeSectionInBody,
 } from "@/lib/html-builder";
 import { evaluateArticleQuality } from "@/lib/quality-review";
@@ -85,12 +85,10 @@ export async function PATCH(request: NextRequest, { params }: ParamsContext) {
     imageAltText: data.imageAltText,
   };
 
-  const bloggerHtml = buildBloggerArticleHtml({
+  const bloggerHtml = buildBloggerArticleHtmlFromRecord(existing, {
     bodyHtml: cleanBodyHtml,
-    toolName: existing.toolName,
-    youtubeVideoId: existing.youtubeVideoId,
     featuredImageUrl,
-    imageAltText: data.imageAltText,
+    seo: updatedSeo,
   });
 
   const qualityReview = evaluateArticleQuality({
